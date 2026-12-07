@@ -1,4 +1,5 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import ProductsPage from '../products';
 
@@ -556,5 +557,74 @@ describe('G21b — view-only logins (owner, 30 Oct 2026)', () => {
     expect(within(c).getByRole('button', { name: /^Edit/ })).toBeInTheDocument();
     expect(within(c).getAllByRole('button', { name: /^Update stock/ })).toHaveLength(3);
     expect(screen.queryByText(/only superadmin, admin, logistics and sales logins can change/i)).not.toBeInTheDocument();
+  });
+});
+
+// P13 — the Products tabs follow the WAI-ARIA tabs keyboard pattern. Manual activation: each
+// tab loads its own list and is written to the URL, so arrowing across must not fetch per tab
+// or stack up Back-button history.
+describe('Products tabs — keyboard (P13)', () => {
+  test('non-superadmin: the Website drift tab is not rendered and is skipped by the arrows', async () => {
+    login(['admin']);
+    installFetch();
+    renderPage('/products');
+    await screen.findByText('LF-95T');
+    const [current, fw] = screen.getAllByRole('tab');
+    expect(screen.getAllByRole('tab')).toHaveLength(2);
+    expect(current).toHaveAttribute('tabindex', '0');
+    expect(fw).toHaveAttribute('tabindex', '-1');
+    current.focus();
+    fireEvent.keyDown(current, { key: 'ArrowRight' });
+    expect(fw).toHaveFocus();
+    fireEvent.keyDown(fw, { key: 'ArrowRight' }); // wraps past the hidden drift tab
+    expect(current).toHaveFocus();
+    fireEvent.keyDown(current, { key: 'End' });
+    expect(fw).toHaveFocus();
+    fireEvent.keyDown(fw, { key: 'Home' });
+    expect(current).toHaveFocus();
+  });
+
+  test('superadmin: three tabs; ArrowRight from Website drift wraps to Current stock', async () => {
+    login(['superadmin']);
+    const f = installFetch();
+    renderPage('/products');
+    await screen.findByText('LF-95T');
+    const [current, , drift] = screen.getAllByRole('tab');
+    expect(drift).toHaveAccessibleName('Website drift');
+    current.focus();
+    fireEvent.keyDown(current, { key: 'ArrowLeft' });
+    expect(drift).toHaveFocus();
+    fireEvent.keyDown(drift, { key: 'ArrowRight' });
+    expect(current).toHaveFocus();
+    fireEvent.keyDown(current, { key: 'ArrowRight' });
+    expect(current).toHaveAttribute('aria-selected', 'true'); // manual: focus alone does not switch
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/products$/);
+    expect(calls(f, '/api/free-weights')).toHaveLength(0);
+  });
+
+  test('Enter selects the focused tab: aria-selected, roving tabindex, URL and panel follow', async () => {
+    const user = userEvent.setup();
+    login(['admin']);
+    installFetch();
+    renderPage('/products');
+    await screen.findByText('LF-95T');
+    const [current, fw] = screen.getAllByRole('tab');
+    current.focus();
+    fireEvent.keyDown(current, { key: 'ArrowRight' });
+    await user.keyboard('{Enter}');
+    expect(fw).toHaveAttribute('aria-selected', 'true');
+    expect(fw).toHaveAttribute('tabindex', '0');
+    expect(current).toHaveAttribute('tabindex', '-1');
+    expect(fw).toHaveFocus();
+    expect(screen.getByTestId('where')).toHaveTextContent('tab=free-weights');
+    expect(screen.getByRole('tabpanel', { name: 'Brand New Free Weights' })).toBeInTheDocument();
+    await card('Olympic Rubber Weight'); // let the list load settle
+  });
+
+  test('the tabs carry a visible focus ring in the brand red', () => {
+    login(['admin']);
+    installFetch();
+    renderPage('/products');
+    for (const t of screen.getAllByRole('tab')) expect(t).toHaveClass('focus-visible:ring-2', 'focus-visible:ring-[#B50B1D]');
   });
 });
