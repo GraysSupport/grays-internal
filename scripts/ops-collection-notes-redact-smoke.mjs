@@ -5,7 +5,7 @@
 // Since G24 (2 Nov 2026) collections are closed to workshop logins — but the dashboard's
 // "Collections This Week / Next Week" counts are shown to them (unlinked), and since P7/SEC1 every
 // dashboard call carries the login, so those counts were refused ("Not available"). P9 lets a
-// workshop login read the collection LIST only, as a redacted projection: when it is and where,
+// workshop login read the collection LIST only, as a redacted projection: id, date and status only —
 // never the notes, description or extraction costs. Detail, items, carriers, website and every
 // write stay refused (G24). Everyone else sees collections exactly as before.
 //
@@ -93,6 +93,8 @@ async function call({ id, roles, method = 'GET', query = {}, body = {}, claim } 
 }
 const hasNotes = (x) => JSON.stringify(x ?? null).includes(NOTE) || JSON.stringify(x ?? null).includes('Second note');
 const rowsOf = (body) => (Array.isArray(body) ? body : []);
+const EXACT_KEYS = ['collection_date', 'id', 'status'];
+const exactKeys = (row) => JSON.stringify(Object.keys(row || {}).sort()) === JSON.stringify(EXACT_KEYS);
 const writes = (client) => client.sql.filter((q) => /^(INSERT|UPDATE|DELETE|BEGIN)/i.test(q.t));
 
 console.log('P9 — the redaction helper');
@@ -103,6 +105,7 @@ check('workshopAccess exports redactCollection', typeof access.redactCollection 
   check('…and the free-text description', !('description' in r));
   check('…and the extraction costs', !('est_extraction' in r) && !('act_extraction' in r));
   check('…keeps what the dashboard counts on (id, collection_date, status)', r.id === 5 && r.collection_date === '2026-12-09' && r.status === 'Booked');
+  check('…and EXACTLY those keys — no free-text name, suburb, state or removalist', exactKeys(r), JSON.stringify(Object.keys(r)));
   check('…keeps a column the database adds later out (allow-list, not deny-list)', !('supplier_phone' in access.redactCollection({ ...COLL, supplier_phone: '0400' })));
   check('…passes null through', access.redactCollection(null) === null);
 }
@@ -119,6 +122,8 @@ for (const [who, id, roles] of [
   check(`${who}: no collection carries notes`, rowsOf(res.body).every((c) => !('notes' in c)) && !hasNotes(res.body));
   check(`${who}: no extraction costs either`, !JSON.stringify(res.body).includes('1795') && !JSON.stringify(res.body).includes('1650'));
   check(`${who}: dates survive for the week counts`, rowsOf(res.body).every((c) => typeof c.collection_date === 'string'));
+  check(`${who}: every row has EXACTLY id, collection_date, status`, rowsOf(res.body).every(exactKeys), JSON.stringify(rowsOf(res.body)[0]));
+  check(`${who}: no collection name (free text) reaches them`, !JSON.stringify(res.body).includes('Anytime Fitness') && !JSON.stringify(res.body).includes('Gym Two'));
   check(`${who}: the client is released`, client.released === true);
   for (const completed of ['true', 'false']) {
     const r = await call({ id, roles, query: { completed } });
