@@ -26,9 +26,11 @@ function check(name, cond, detail) {
 // the workorder (only their status matters).
 function fakeClient({ workorder, before, after, deliveries }) {
   const log = [];
+  const guardCalls = [];
   let countCalls = 0;
   const client = {
     log,
+    guardCalls,
     released: false,
     async query(sql, params) {
       const text = String(sql);
@@ -44,12 +46,18 @@ function fakeClient({ workorder, before, after, deliveries }) {
       if (/SELECT status FROM workorder WHERE workorder_id/i.test(text)) {
         return { rows: [{ status: workorder.status }], rowCount: 1 };
       }
-      // The P8 guard: any query reading existing deliveries of this workorder that are
-      // not Delivery Completed. Answer honestly from `deliveries`.
-      if (/FROM delivery\b/i.test(text) && /workorder_id/i.test(text) && !/INSERT/i.test(text)) {
+      // The P8 guard. Honoured only in its exact NULL-safe form, so flipping the operator
+      // (to = or a NULL-unsafe <>) is caught: any other shape answers "no rows".
+      if (/FROM delivery\b/i.test(text) && !/INSERT/i.test(text)) {
+        guardCalls.push(params);
+        if (!/delivery_status IS DISTINCT FROM 'Delivery Completed'/i.test(text)) return { rows: [], rowCount: 0 };
         const open = deliveries.filter((d) => d.delivery_status !== 'Delivery Completed');
-        const rows = /Delivery Completed/.test(text) ? open : deliveries;
-        return { rows: rows.map((d, i) => ({ delivery_id: i + 1, ...d })), rowCount: rows.length };
+        return { rows: open.map((d, i) => ({ delivery_id: i + 1 })), rowCount: open.length };
+      }
+      // The item being moved back to Completed (the update loop reads it first).
+      if (/FROM workorder_items\s+WHERE workorder_items_id = \$1 AND workorder_id = \$2/i.test(text)) {
+        return { rows: [{ workorder_items_id: 9, status: 'In Workshop', technician_id: 'TA', in_workshop: true,
+          product_id: 'SKU-1', quantity: 1, item_sn: null, selling_price: null, is_custom: false }], rowCount: 1 };
       }
       if (/WITH base AS/i.test(text)) return { rows: [{ workorder_id: workorder.workorder_id }], rowCount: 1 };
       return { rows: [], rowCount: 0 };
@@ -80,13 +88,13 @@ const events = (c) => c.log.filter((q) => /INSERT INTO workorder_logs/i.test(q.s
 
 // An office (admin) login puts the item back to Completed on a workorder whose items were
 // 1 of 2 done before this request and 2 of 2 after — the "transition" the bug re-ran.
-async function reComplete({ deliveries, status = 'Completed' }) {
+async function reComplete({ deliveries, status = 'Completed', explicit = false, before = { done: 1, total: 2 } }) {
   const client = fakeClient({
-    workorder: { ...WO, status }, before: { done: 1, total: 2 }, after: { done: 2, total: 2 }, deliveries,
+    workorder: { ...WO, status }, before, after: { done: 2, total: 2 }, deliveries,
   });
   const req = {
     method: 'PUT', query: { id: '41' },
-    body: { items: [{ id: 9, status: 'Completed' }] },
+    body: explicit ? { status: 'Completed' } : { items: [{ workorder_items_id: 9, status: 'Completed' }] },
     headers: { 'x-user-id': 'GA' },
   };
   const res = fakeRes();
@@ -101,6 +109,20 @@ console.log('P8 duplicate To-Be-Booked delivery guard — no DB, no network\n');
   check('open To Be Booked delivery: the save still succeeds', res.statusCode === 200, String(res.statusCode));
   check('open To Be Booked delivery: NO second delivery is created', deliveryInserts(client).length === 0);
   check('open To Be Booked delivery: no DELIVERY_ORDER_CREATED log', !events(client).includes('DELIVERY_ORDER_CREATED'));
+  check('the item round-trip really ran (item status update issued)', client.log.some((q) => /UPDATE workorder_items/i.test(q.sql)));
+  check('the guard looked up THIS workorder', client.guardCalls.length === 1 && String(client.guardCalls[0][0]) === '41', JSON.stringify(client.guardCalls));
+}
+{
+  const { client } = await reComplete({ deliveries: [{ delivery_status: null }] });
+  check('delivery with no status counts as open: NO second delivery', deliveryInserts(client).length === 0);
+}
+{
+  // Explicit override path: workorder not yet Completed, body status Completed, items all done
+  // before and after (so only the explicit override could create a delivery).
+  const { client } = await reComplete({ deliveries: [{ delivery_status: 'To Be Booked' }], status: 'Work Ordered', explicit: true, before: { done: 2, total: 2 } });
+  check('explicit Completed with an open delivery: NO second delivery', deliveryInserts(client).length === 0);
+  const r2 = await reComplete({ deliveries: [], status: 'Work Ordered', explicit: true, before: { done: 2, total: 2 } });
+  check('explicit Completed with no delivery: the delivery IS created', deliveryInserts(r2.client).length === 1);
 }
 {
   const { client } = await reComplete({ deliveries: [{ delivery_status: 'Booked for Delivery' }] });
