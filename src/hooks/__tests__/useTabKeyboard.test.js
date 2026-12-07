@@ -126,6 +126,17 @@ describe('useTabKeyboard', () => {
     expect(tab('A')).toHaveFocus();
   });
 
+  test('browser shortcuts are left alone: Alt+ArrowLeft (Back) and Meta+ArrowRight are not prevented and do not move focus', () => {
+    render(<Strip initial="b" />);
+    tab('B').focus();
+    expect(fireEvent.keyDown(tab('B'), { key: 'ArrowLeft', altKey: true })).toBe(true);
+    expect(tab('B')).toHaveFocus();
+    expect(fireEvent.keyDown(tab('B'), { key: 'ArrowRight', metaKey: true })).toBe(true);
+    expect(tab('B')).toHaveFocus();
+    expect(fireEvent.keyDown(tab('B'), { key: 'Home', ctrlKey: true })).toBe(true);
+    expect(tab('B')).toHaveFocus();
+  });
+
   test('a selected key not in the list still leaves one tab reachable by Tab', () => {
     render(<Strip initial="zzz" />);
     expect(tab('A')).toHaveAttribute('tabindex', '0');

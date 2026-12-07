@@ -621,10 +621,11 @@ describe('Products tabs — keyboard (P13)', () => {
     await card('Olympic Rubber Weight'); // let the list load settle
   });
 
-  test('the tabs carry a visible focus ring in the brand red', () => {
+  test('the tabs carry a visible focus ring in the brand red', async () => {
     login(['admin']);
     installFetch();
     renderPage('/products');
+    await screen.findByText('LF-95T'); // let the list load settle
     for (const t of screen.getAllByRole('tab')) expect(t).toHaveClass('focus-visible:ring-2', 'focus-visible:ring-[#B50B1D]');
   });
 });

@@ -37,6 +37,9 @@ export default function useTabKeyboard({ keys, selected, onSelect, idPrefix, act
   const tabbable = keys.includes(selected) ? selected : keys[0];
 
   const onKeyDown = useCallback((event, key) => {
+    // Leave modified keys to the browser: Alt+Left/Right is Back/Forward on Windows (Products keeps
+    // the tab in the URL, so Back from a tab is natural), Cmd+Arrow on a Mac. Shift is left as-is.
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
     const to = nextTabIndex(event.key, keys.indexOf(key), keys.length);
     if (to === null) return;
     event.preventDefault();
