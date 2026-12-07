@@ -2,7 +2,7 @@
 import { compare, hash } from 'bcryptjs';
 import { getClientWithTimezone } from '../lib/db.js';
 import { getRolesForUser, syncUserRoles, sanitizeRoles, primaryRole, legacyAccessFor, requireRoles } from '../lib/rbac.js';
-import { usersSelectList, buildUserUpdate, registerUser } from '../lib/usersAdmin.js';
+import { listUsers, buildUserUpdate, registerUser } from '../lib/usersAdmin.js';
 // Formerly standalone /api functions (workorder/delivery/collections/winnings),
 // relocated under lib/handlers/ and routed here so they don't each consume one of the
 // Vercel Hobby plan's 12 Serverless-Function slots. Their handler logic is unchanged;
@@ -513,36 +513,11 @@ async function handleUsers(req, res) {
     const { method, body } = req;
 
     if (method === 'GET') {
-      const access = (req.query?.access || '').toString();
-      // F0b: return each user's full role set alongside the legacy columns.
-      // Falls back to [access] if user_roles is absent (undefined_table).
-      // F23: SELECT an explicit allow-list of columns (never a wildcard select) — the users
-      // list feeds the workorder/technician dropdowns (login required since SEC1), so it must never
-      // carry the bcrypt password hash. (id is the PK, so the explicit columns stay valid
-      // under GROUP BY u.id via functional dependency.)
-      try {
-        const params = [];
-        let where = '';
-        if (access) { params.push(access); where = 'WHERE u.access = $1'; }
-        const r = await client.query(
-          `SELECT ${usersSelectList('u')},
-                  COALESCE(array_agg(ur.role) FILTER (WHERE ur.role IS NOT NULL),
-                           ARRAY[]::text[]) AS roles
-             FROM users u
-             LEFT JOIN user_roles ur ON ur.user_id = u.id
-             ${where}
-             GROUP BY u.id
-             ORDER BY u.id`,
-          params
-        );
-        return res.status(200).json(r.rows);
-      } catch (err) {
-        if (err?.code !== '42P01') throw err; // only fall back when user_roles is missing
-        const r = access
-          ? await client.query(`SELECT ${usersSelectList()} FROM users WHERE access = $1`, [access])
-          : await client.query(`SELECT ${usersSelectList()} FROM users`);
-        return res.status(200).json(r.rows.map((u) => ({ ...u, roles: u.access ? [u.access] : [] })));
-      }
+      // P28 (SEC1 review): a superadmin gets the full admin list (F0b roles, F23 usersSelectList
+      // allow-list, never the password hash); everyone else id + name only, for the salesperson /
+      // technician dropdowns. See lib/usersAdmin.js listUsers.
+      const out = await listUsers(req, client);
+      return res.status(out.status).json(out.body);
     }
 
     if (method === 'PUT') {

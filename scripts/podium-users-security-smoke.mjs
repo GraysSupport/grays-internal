@@ -78,7 +78,15 @@ console.log('\nwiring — api/[...path].js handleUsers actually uses the safe he
   const getBranch = usersBlock.slice(usersBlock.indexOf("method === 'GET'"), usersBlock.indexOf("method === 'PUT'"));
   check('GET no longer does SELECT u.* on users', !/u\.\*/.test(getBranch));
   check('GET fallback no longer does SELECT * FROM users', !/SELECT \* FROM users/.test(getBranch));
-  check('GET builds its column list from usersSelectList', /usersSelectList/.test(getBranch));
+  // P28: the GET body moved to lib/usersAdmin.js listUsers (offline-tested in
+  // scripts/sec-p28-followups-smoke.mjs); the router delegates, and listUsers keeps usersSelectList.
+  check('GET delegates to listUsers', /listUsers\(req, client\)/.test(getBranch));
+  {
+    const lib = readFileSync(fileURLToPath(new URL('../lib/usersAdmin.js', import.meta.url)), 'utf8');
+    const listBody = lib.slice(lib.indexOf('export async function listUsers'), lib.indexOf('const BCRYPT_RE'));
+    check('GET (listUsers) builds its full column list from usersSelectList', /usersSelectList\('u'\)/.test(listBody) && /usersSelectList\(\)/.test(listBody));
+    check('GET (listUsers) never does SELECT * or u.*', !/SELECT \*|u\.\*/.test(listBody));
+  }
   const putBranch = usersBlock.slice(usersBlock.indexOf("method === 'PUT'"), usersBlock.indexOf("method === 'DELETE'"));
   check('PUT delegates the password decision to buildUserUpdate', /buildUserUpdate/.test(putBranch));
   check('PUT no longer writes a raw password=$3 column', !/SET name=\$1, email=\$2, password=/.test(putBranch));
