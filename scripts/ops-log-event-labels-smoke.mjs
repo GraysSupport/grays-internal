@@ -80,12 +80,38 @@ function walk(dir, out = []) {
   }
   return out;
 }
+// Labels added by later migrations (ALTER TYPE workorder_log_event ADD VALUE ...) join the
+// known set automatically, so the hardcoded list cannot drift into a false red.
+for (const f of readdirSync(join(ROOT, 'db', 'migrations'))) {
+  if (!f.endsWith('.sql') || f.endsWith('_down.sql')) continue;
+  const sql = readFileSync(join(ROOT, 'db', 'migrations', f), 'utf8');
+  for (const m of sql.matchAll(/ALTER TYPE\s+workorder_log_event\s+ADD VALUE(?:\s+IF NOT EXISTS)?\s+'([^']+)'/gi)) LOG_EVENT_LABELS.add(m[1]);
+}
+
+// Two nets, any quote style (' " `):
+//  (1) every `event_type: <literal>` object key, including both arms of a ternary, any case;
+//  (2) in any file that writes workorder_logs, every quoted ALL-CAPS token shaped like a log
+//      event (SQL VALUES literals and parameter arrays, e.g. 'NOTE_ADDED', 'WEBSITE_STOCK_SYNC').
+const EVENTISH = /^(WORKORDER|ITEM|DELIVERY|ORDER|PAYMENT|NOTE|WEBSITE)_[A-Z0-9_]+$/;
 const found = [];
 for (const file of [...walk(join(ROOT, 'lib')), ...walk(join(ROOT, 'api'))]) {
-  for (const m of readFileSync(file, 'utf8').matchAll(/event_type:\s*'([A-Z_]+)'/g)) found.push([file.slice(ROOT.length + 1), m[1]]);
+  const src = readFileSync(file, 'utf8');
+  const rel = file.slice(ROOT.length + 1);
+  for (const m of src.matchAll(/event_type:\s*([^,}\n]+)/g)) {
+    for (const q of m[1].matchAll(/['"`]([A-Za-z0-9_]+)['"`]/g)) found.push([rel, q[1]]);
+  }
+  if (/workorder_logs/.test(src)) {
+    for (const q of src.matchAll(/['"`]([A-Z][A-Z0-9_]{3,})['"`]/g)) if (EVENTISH.test(q[1])) found.push([rel, q[1]]);
+  }
 }
 check('the scan found the known call sites', found.length >= 10, String(found.length));
-const bad = found.filter(([, label]) => !LOG_EVENT_LABELS.has(label));
+check('the scan sees SQL-literal labels (NOTE_ADDED in a VALUES list)', found.some(([f, l]) => l === 'NOTE_ADDED' && !/handlers/.test(f)));
+check('the scan sees parameter-array labels (WEBSITE_STOCK_SYNC)', found.some(([, l]) => l === 'WEBSITE_STOCK_SYNC'));
+// Event-shaped tokens that are NOT log writes. Keep this list tiny and say why for each.
+const NOT_LOG_LABELS = new Set([
+  'DELIVERY_RECORD', // lib/customerJourney.js: a synthetic row kind in a READ query (delivery rows), never inserted
+]);
+const bad = found.filter(([, label]) => !LOG_EVENT_LABELS.has(label) && !NOT_LOG_LABELS.has(label));
 check('no unknown labels', bad.length === 0, JSON.stringify(bad));
 
 console.log(`\n${passed} checks passed`);
