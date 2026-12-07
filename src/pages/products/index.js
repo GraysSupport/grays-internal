@@ -11,6 +11,7 @@ import FreeWeightsTab from '../../components/FreeWeightsTab';
 import WebsiteDriftReport from '../../components/WebsiteDriftReport';
 import { currentUserIsWorkshop } from '../../utils/workshopAccess';
 import { websiteStockCell } from '../../utils/websiteStockColumn';
+import useTabKeyboard from '../../hooks/useTabKeyboard';
 
 // G21 (owner, 29 Oct 2026): two tabs — the existing stock list, and the separate Brand New
 // Free Weights stock. The tab lives in the URL (?tab=free-weights) so it can be linked.
@@ -25,19 +26,17 @@ const TAB_KEYS = TABS.map((t) => t.key);
 const TONE_CLASS = { ok: 'text-gray-900', warn: 'font-semibold text-amber-800', muted: 'text-gray-700' };
 
 function ProductTabs({ active, onSelect, tabs = TABS }) {
+  // P13: arrow keys / Home / End across the visible tabs only (Website drift is skipped when it
+  // is not shown). Manual activation: each tab loads its own list and is pushed to the URL.
+  const { getTabProps } = useTabKeyboard({ keys: tabs.map((t) => t.key), selected: active, onSelect, idPrefix: 'products' });
   return (
     // Centred (owner, 30 Oct 2026): left-aligned tabs sat under the fixed Home / Back buttons.
     <div role="tablist" aria-label="Products" className="mb-4 flex justify-center gap-1 border-b border-gray-300">
       {tabs.map((t) => (
         <button
           key={t.key}
-          id={`products-tab-${t.key}`}
-          type="button"
-          role="tab"
-          aria-selected={active === t.key}
-          aria-controls={`products-panel-${t.key}`}
-          onClick={() => onSelect(t.key)}
-          className={`-mb-px border-b-2 px-4 py-2 text-sm font-semibold ${active === t.key ? 'border-[#B50B1D] text-gray-900' : 'border-transparent text-gray-700 hover:text-gray-900'}`}
+          {...getTabProps(t.key)}
+          className={`-mb-px border-b-2 px-4 py-2 text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-[#B50B1D] ${active === t.key ? 'border-[#B50B1D] text-gray-900' : 'border-transparent text-gray-700 hover:text-gray-900'}`}
         >
           {t.label}
         </button>

@@ -1,4 +1,5 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import DirectorPage from '../director';
 
@@ -625,5 +626,68 @@ describe("Director's View — overview review fixes (G22d)", () => {
     const region = await overview();
     expect(within(region).getByRole('button', { name: 'Sales this period' })).toHaveTextContent('$25,000');
     expect(await screen.findByRole('table', { name: /sales team/i })).toBeInTheDocument();
+  });
+});
+
+// P13 — the section tabs follow the WAI-ARIA tabs keyboard pattern. Manual activation: each
+// section fetches its own figures, so arrowing across must not fire a query per tab passed.
+describe("Director's View — tab keyboard (P13)", () => {
+  const tabs = () => screen.getAllByRole('tab');
+
+  test('roving tabindex: only the selected section tab is in the Tab order', async () => {
+    login(['superadmin']);
+    installAll();
+    renderPage();
+    await screen.findByRole('table', { name: /sales team/i });
+    expect(screen.getByRole('tablist', { name: /director's view sections/i })).toBeInTheDocument();
+    expect(tabs().map((t) => t.getAttribute('tabindex'))).toEqual(['0', '-1', '-1']);
+  });
+
+  test('ArrowRight from the last tab wraps to the first; Home/End; focus moves without loading', async () => {
+    login(['superadmin']);
+    const f = installAll();
+    renderPage();
+    await screen.findByRole('table', { name: /sales team/i });
+    const [sales, products, deliveries] = tabs();
+    sales.focus();
+    fireEvent.keyDown(sales, { key: 'End' });
+    expect(deliveries).toHaveFocus();
+    fireEvent.keyDown(deliveries, { key: 'ArrowRight' });
+    expect(sales).toHaveFocus();
+    fireEvent.keyDown(sales, { key: 'ArrowLeft' });
+    expect(deliveries).toHaveFocus();
+    fireEvent.keyDown(deliveries, { key: 'Home' });
+    expect(sales).toHaveFocus();
+    fireEvent.keyDown(sales, { key: 'ArrowRight' });
+    expect(products).toHaveFocus();
+    expect(sales).toHaveAttribute('aria-selected', 'true'); // manual: focus alone does not switch
+    expect(f.mock.calls.some(([u]) => String(u).includes('resource=products') || String(u).includes('resource=deliveries'))).toBe(false);
+  });
+
+  test('Enter on the focused tab selects it, moves the roving tabindex and loads its panel', async () => {
+    const user = userEvent.setup();
+    login(['superadmin']);
+    const f = installAll();
+    renderPage();
+    await screen.findByRole('table', { name: /sales team/i });
+    const [sales, , deliveries] = tabs();
+    sales.focus();
+    fireEvent.keyDown(sales, { key: 'ArrowLeft' });
+    expect(deliveries).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(deliveries).toHaveAttribute('aria-selected', 'true');
+    expect(deliveries).toHaveAttribute('tabindex', '0');
+    expect(sales).toHaveAttribute('tabindex', '-1');
+    expect(deliveries).toHaveFocus();
+    expect(screen.getByRole('tabpanel', { name: 'Deliveries & removalists' })).toBeInTheDocument();
+    await waitFor(() => expect(f.mock.calls.some(([u]) => String(u).includes('resource=deliveries'))).toBe(true));
+  });
+
+  test('the tabs carry a visible focus ring in the brand red', async () => {
+    login(['superadmin']);
+    installAll();
+    renderPage();
+    await screen.findByRole('table', { name: /sales team/i });
+    for (const t of tabs()) expect(t).toHaveClass('focus-visible:ring-2', 'focus-visible:ring-[#B50B1D]');
   });
 });

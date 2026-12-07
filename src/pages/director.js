@@ -10,6 +10,7 @@ import { Change, Coverage } from '../components/DirectorParts';
 import DirectorProducts from '../components/DirectorProducts';
 import DirectorDeliveries from '../components/DirectorDeliveries';
 import DirectorOverview from '../components/DirectorOverview';
+import useTabKeyboard from '../hooks/useTabKeyboard';
 
 // G22 Director's View (owner, 29 Oct 2026) — superadmin only; read-only performance figures.
 // G22a = the shell (period picker, compare, coverage lines) + the sales team section. The server
@@ -24,6 +25,7 @@ const SECTIONS = [
   { key: 'products', label: 'Products & profit' },
   { key: 'deliveries', label: 'Deliveries & removalists' },
 ];
+const SECTION_KEYS = SECTIONS.map((s) => s.key);
 
 function PeriodPicker({ presets, value, onChange }) {
   const [key, setKey] = useState(value.key);
@@ -231,6 +233,8 @@ export default function DirectorPage({ now }) {
   const [period, setPeriod] = useState(presets[0]);
   const [compare, setCompare] = useState(true);
   const [section, setSection] = useState('sales');
+  // P13: arrow keys / Home / End across the section tabs; manual activation (each section loads its own figures).
+  const { getTabProps } = useTabKeyboard({ keys: SECTION_KEYS, selected: section, onSelect: setSection, idPrefix: 'dv' });
   const [state, setState] = useState({ loading: true, error: null, data: null });
 
   const load = useCallback(async (signal) => {
@@ -282,13 +286,8 @@ export default function DirectorPage({ now }) {
               {SECTIONS.map((s) => (
                 <button
                   key={s.key}
-                  id={`dv-tab-${s.key}`}
-                  type="button"
-                  role="tab"
-                  aria-selected={section === s.key}
-                  aria-controls={section === s.key ? `dv-panel-${s.key}` : undefined}
-                  onClick={() => setSection(s.key)}
-                  className={`-mb-px border-b-2 px-4 py-2 text-sm font-semibold ${section === s.key ? 'border-[#B50B1D] text-gray-900' : 'border-transparent text-gray-700 hover:text-gray-900'}`}
+                  {...getTabProps(s.key)}
+                  className={`-mb-px border-b-2 px-4 py-2 text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-[#B50B1D] ${section === s.key ? 'border-[#B50B1D] text-gray-900' : 'border-transparent text-gray-700 hover:text-gray-900'}`}
                 >
                   {s.label}
                 </button>
