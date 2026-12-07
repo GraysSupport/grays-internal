@@ -116,7 +116,7 @@ console.log('P28 (c) — delivery API rolls back before a 500');
 function throwingDeliveryDb(failOn) {
   const db = {
     sql: [], released: 0,
-    release() { db.released += 1; },
+    release(err) { db.released += 1; db.releaseArg = err; },
     async query(text) {
       const t = String(text).replace(/\s+/g, ' ').trim();
       db.sql.push(t);
@@ -149,6 +149,14 @@ for (const [label, method, query, body, failOn] of [
   const res = fakeRes();
   await quietly(() => deliveryHandler(req({ method: 'PUT', query: { id: '7' }, headers: { authorization: bearer('LG', ['logistics']), 'x-user-id': 'LG' }, body: { notes: 'x' } }), res, [], { getClient: async () => db }));
   check('a failing ROLLBACK still answers 500 and releases', res.statusCode === 500 && db.released === 1);
+  check('a failing ROLLBACK releases WITH the error, so pg drops the dead connection', !!db.releaseArg, String(db.releaseArg));
+}
+{
+  // A clean ROLLBACK returns the connection to the pool (release() with no error).
+  const db = throwingDeliveryDb(/^UPDATE delivery/i);
+  const res = fakeRes();
+  await quietly(() => deliveryHandler(req({ method: 'PUT', query: { id: '7' }, headers: { authorization: bearer('LG', ['logistics']), 'x-user-id': 'LG' }, body: { notes: 'x' } }), res, [], { getClient: async () => db }));
+  check('a successful ROLLBACK releases the connection back to the pool (no error)', res.statusCode === 500 && db.released === 1 && !db.releaseArg);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -196,6 +204,30 @@ const listAs = async (auth, query = {}) => {
   const { out } = await listAs(['TE', ['technician']], { access: 'technician' });
   check('technician dropdown (?access=technician) for a non-superadmin: filtered, id + name',
     out.status === 200 && out.body.length === 1 && out.body[0].id === 'TE' && out.body[0].name === 'Tech' && !('email' in out.body[0]), JSON.stringify(out));
+}
+{
+  // Review fix: a non-superadmin may only filter by technician — ?access=superadmin must not reveal
+  // who the superadmins are. Any other value is ignored (the normal id + name list).
+  const { out, db } = await listAs(['SF', ['staff']], { access: 'superadmin' });
+  check('staff ?access=superadmin is NOT filtered to superadmins (whole id + name list)',
+    out.status === 200 && out.body.length === 2 && out.body.every((u) => Object.keys(u).sort().join(',') === 'id,name'), JSON.stringify(out));
+  check('…and no access value reaches the SQL', db.sql.every((q) => !q.params.length && !/WHERE/i.test(q.t)), JSON.stringify(db.sql));
+  const t2 = await listAs(['SF', ['staff']], { access: 'admin' });
+  check('staff ?access=admin is ignored too', t2.out.body.length === 2);
+  const t3 = await listAs(['SF', ['staff']], { access: 'technician' });
+  check('staff ?access=technician still filters', t3.out.body.length === 1 && t3.out.body[0].id === 'TE', JSON.stringify(t3.out));
+}
+{
+  // Review fix: spoofed identity headers never widen the list — only the signed login counts.
+  const db = usersDb();
+  const r = req({ method: 'GET', query: {}, headers: { authorization: bearer('GA', ['admin']), 'x-user-access': 'superadmin', 'x-user-id': 'GS' } });
+  const out = await usersAdmin.listUsers(r, db);
+  check('admin token + spoofed x-user-access: superadmin / x-user-id: GS → still id + name only',
+    out.status === 200 && out.body.length === 2 && out.body.every((u) => Object.keys(u).sort().join(',') === 'id,name'), JSON.stringify(out.body));
+}
+{
+  const { out } = await listAs(['GS', ['superadmin']], { access: 'superadmin' });
+  check('superadmin may still filter by any access value', out.status === 200 && out.body.length === 1 && out.body[0].id === 'GS' && 'email' in out.body[0], JSON.stringify(out.body));
 }
 {
   const { out } = await listAs(['gs', ['superadmin']]);
