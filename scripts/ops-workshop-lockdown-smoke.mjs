@@ -325,8 +325,13 @@ console.log('\ncollections (G24 — not for workshop logins):');
     await collectionsHandler(req, res, [], { getClient: async () => client });
     return { client, res };
   };
+  // P9 (Dec 2026): the LIST answers a workshop login (dashboard counts), redacted — no notes,
+  // description or costs (scripts/ops-collection-notes-redact-smoke.mjs). Everything else: 403.
   const t = await col(reqAs({ id: 'ED', roles: ['technician'], query: { completed: 'false' } }));
-  check('technician collections list → 403', t.res.statusCode === 403 && /workshop/i.test(t.res.payload.error));
+  check('technician collections list → redacted rows only (P9)', t.res.statusCode === 200 && Array.isArray(t.res.payload)
+    && t.res.payload.every((c) => !('notes' in c) && !('description' in c)));
+  const ti = await col(reqAs({ id: 'ED', roles: ['technician'], query: { resource: 'items', collection_id: '5' } }));
+  check('technician collection items → 403', ti.res.statusCode === 403 && /workshop/i.test(ti.res.payload.error));
   const k = await col(reqAs({ id: 'WK', roles: ['admin'], query: { id: '5', include: 'items' } }));
   check('WK kiosk collection detail → 403', k.res.statusCode === 403);
   const p = await col(reqAs({ id: 'ED', roles: ['technician'], method: 'POST', query: { resource: 'sync-lots', id: '5' } }));
