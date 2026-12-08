@@ -6,6 +6,7 @@ import DeliveryTabs from '../../components/DeliveryTabs';
 import { currentUserIsWorkshop, identityHeaders } from '../../utils/workshopAccess';
 import { websiteStockSummary } from '../../utils/websiteStock'; // G25 increment 2
 import EcomAutoTickedPopup from '../../components/EcomAutoTickedPopup'; // GS one-time popup (26 Nov 2026)
+import { ecomPopupRows } from '../../utils/ecomPopup'; // P19
 
 function formatDate(iso) {
   if (!iso) return '—';
@@ -54,6 +55,8 @@ export default function ActiveWorkordersPage() {
   // G17: workshop logins (technician / workshop / WK) get no balances and can't create workorders.
   const isWorkshop = useMemo(() => currentUserIsWorkshop(), []);
   const [showEcomPopup, setShowEcomPopup] = useState(false);
+  // P19: cancelled workorders whose website add-back needs GS (server: GS / superadmin / GM only).
+  const [cancelledNeeds, setCancelledNeeds] = useState([]);
 
   const navigate = useNavigate();
 
@@ -114,6 +117,16 @@ export default function ActiveWorkordersPage() {
           if (isGS) {
             const unChecked = (data || []).filter(w => w?.ecommerce === false);
             if (unChecked.length > 0) setShowEcomPopup(true);
+            // P19: plus cancelled workorders whose website add-back needs GS. Best-effort — a
+            // failure here never blocks the work order list.
+            try {
+              const cr = await fetch('/api/workorder?resource=ecommerce-cancelled', { headers: identityHeaders() });
+              const cancelled = cr.ok ? await cr.json() : [];
+              if (mounted && Array.isArray(cancelled)) {
+                setCancelledNeeds(cancelled);
+                if (cancelled.length > 0) setShowEcomPopup(true);
+              }
+            } catch { /* the popup still shows the Work Ordered ones */ }
           }
         }
 
@@ -128,9 +141,7 @@ export default function ActiveWorkordersPage() {
     return () => { mounted = false; };
   }, [navigate, isGS]);
 
-  const ecommerceUnchecked = useMemo(() => {
-    return (rows || []).filter(w => w?.ecommerce === false);
-  }, [rows]);
+  const ecommerceUnchecked = useMemo(() => ecomPopupRows(rows, cancelledNeeds), [rows, cancelledNeeds]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -541,6 +552,7 @@ export default function ActiveWorkordersPage() {
                 <div className="text-lg font-semibold">Ecommerce checks pending</div>
                 <div className="text-sm text-gray-600">
                   These workorders have <span className="font-mono">ecommerce = false</span> (not checked off).
+                  {ecommerceUnchecked.some((w) => w.cancelled) && ' Cancelled ones are listed when their website stock needs to be added back by hand.'}
                 </div>
               </div>
               <button
@@ -567,7 +579,10 @@ export default function ActiveWorkordersPage() {
                   <tbody className="divide-y divide-gray-100">
                     {ecommerceUnchecked.map((w) => (
                       <tr key={w.workorder_id} className="bg-white">
-                        <td className="px-3 py-2 text-sm font-medium">{w.invoice_id ?? '—'}</td>
+                        <td className="px-3 py-2 text-sm font-medium">
+                          {w.invoice_id ?? '—'}
+                          {w.cancelled && <span className="ml-2 rounded bg-gray-200 px-1.5 py-0.5 text-xs font-normal text-gray-800">Cancelled</span>}
+                        </td>
                         <td className="px-3 py-2 text-sm">{w.customer_name ?? '—'}</td>
                         <td className="px-3 py-2 text-sm">{w.delivery_state ?? '—'}</td>
                         <td className="px-3 py-2 text-sm">{formatDate(w.estimated_completion)}</td>
