@@ -21,7 +21,7 @@ function check(name, cond, detail) {
 
 const now = new Date('2026-12-09T03:00:00Z');
 const LIVE = { FEATURE_WOO_STOCK_SYNC: 'true', WOO_STOCK_SYNC_DRY_RUN: 'false', WOO_BASE_URL: 'https://example.test', WOO_CONSUMER_KEY: 'ck_x', WOO_CONSUMER_SECRET: 'cs_x', CRON_SECRET: 'shh' };
-const goodReport = { created_at: new Date('2026-12-07T21:00:00Z'), status: 'ok', payload: { counts: { checked: 965, unknown: 0, mismatches: 3, notOnWebsite: 1 } } };
+const goodReport = { created_at: new Date('2026-12-07T21:00:00Z'), status: 'ok', payload: { source: 'live', counts: { checked: 965, unknown: 0, mismatches: 3, notOnWebsite: 1 } } };
 
 function fakeDb({ schema = {}, report = goodReport, problems = [], dryLines = { rows: 0, units: 0, collections: 0 }, throwOn = null } = {}) {
   const st = { sql: [] };
@@ -87,7 +87,7 @@ console.log('each item turns amber on its own');
   check('no cron secret → warn', k.cron.state === 'warn');
   k = byKey(await buildGoLiveChecklist(fakeDb({ report: null }), { env: LIVE, now }));
   check('no drift report yet → warn', k.drift_report.state === 'warn' && /no .*report/i.test(k.drift_report.detail));
-  k = byKey(await buildGoLiveChecklist(fakeDb({ report: { ...goodReport, status: 'partial', payload: { counts: { checked: 965, unknown: 200 } } } }), { env: LIVE, now }));
+  k = byKey(await buildGoLiveChecklist(fakeDb({ report: { ...goodReport, status: 'partial', payload: { source: 'live', counts: { checked: 965, unknown: 200 } } } }), { env: LIVE, now }));
   check('report read only part of the website → warn with how many', k.drift_report.state === 'warn' && /765/.test(k.drift_report.detail) && /965/.test(k.drift_report.detail), k.drift_report.detail);
   k = byKey(await buildGoLiveChecklist(fakeDb({ report: { ...goodReport, created_at: new Date('2026-11-23T21:00:00Z') } }), { env: LIVE, now }));
   check('report older than 8 days → warn', k.drift_report.state === 'warn' && /old|last/i.test(k.drift_report.detail), k.drift_report.detail);
@@ -100,6 +100,32 @@ console.log('each item turns amber on its own');
   check('dry run on → info (not a fault), live = false', k.dry_run.state === 'info' && /dry run is on/i.test(k.dry_run.detail) && r.live === false);
   check('dry run on but everything else ok → ready = true', r.ready === true);
   check('any warn → ready = false', (await buildGoLiveChecklist(fakeDb(), { env: { ...LIVE, CRON_SECRET: '' }, now })).ready === false);
+}
+
+console.log('code review fixes (9 Dec 2026)');
+{
+  let k = byKey(await buildGoLiveChecklist(fakeDb({ report: { ...goodReport, payload: { ...goodReport.payload, source: 'mock' } } }), { env: LIVE, now }));
+  check('I1: a drift report from sample (mock) data is never a ✅', k.drift_report.state === 'warn' && /sample/i.test(k.drift_report.detail));
+  k = byKey(await buildGoLiveChecklist(fakeDb({ report: { ...goodReport, payload: { source: 'live', counts: { checked: 0, unknown: 0 } } } }), { env: LIVE, now }));
+  check('I2: a report that checked no products is never a ✅', k.drift_report.state === 'warn' && /no products/i.test(k.drift_report.detail));
+  k = byKey(await buildGoLiveChecklist(fakeDb({ report: { ...goodReport, payload: { source: 'live' } } }), { env: LIVE, now }));
+  check('I2: a report without counts → unknown', k.drift_report.state === 'unknown');
+  const r = await buildGoLiveChecklist(fakeDb(), { env: { ...LIVE, VERCEL_ENV: 'production' }, now });
+  k = byKey(r);
+  check('I3: env checks say which environment they read', /in Production/.test(k.connection.detail) && /in Production/.test(k.cron.detail) && r.environment === 'Production', k.connection.detail);
+  const pv = byKey(await buildGoLiveChecklist(fakeDb(), { env: { ...LIVE, VERCEL_ENV: 'preview', WOO_CONSUMER_KEY: '' }, now }));
+  check('I3: …e.g. "missing in Preview"', pv.connection.state === 'warn' && /in Preview/.test(pv.connection.detail));
+  const { STUCK_AFTER_MINUTES } = await import('../lib/goLiveChecklist.js');
+  const { STUCK_SENDING_MINUTES } = await import('../lib/wooStockRetry.js');
+  check('m1: "stuck" means the same as the daily job sweep', STUCK_AFTER_MINUTES === STUCK_SENDING_MINUTES);
+  const db = fakeDb();
+  await buildGoLiveChecklist(db, { env: LIVE, now });
+  const q = db.st.sql.find((x) => /p27:problems/.test(x));
+  check('m1: the stuck interval is a parameter, not pasted into the SQL', /make_interval\(mins => \$1::int\)/.test(q), q);
+  const sq = db.st.sql.find((x) => /p27:schema/.test(x));
+  check('m6: 0016 needs both kind and reverses_id', /'reverses_id'/.test(sq));
+  k = byKey(await buildGoLiveChecklist(fakeDb({ dryLines: { rows: 1, units: '2.5', collections: 1 } }), { env: LIVE, now }));
+  check('m2: per-kg quantities are not rounded', /2\.5 units/.test(k.dryrun_lines.detail), k.dryrun_lines.detail);
 }
 
 console.log('42P01 / 42703-safe (prod before a migration)');

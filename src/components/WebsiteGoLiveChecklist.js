@@ -11,15 +11,21 @@ const TONE = { ok: 'text-green-800', warn: 'text-amber-800', info: 'text-gray-70
 
 export default function WebsiteGoLiveChecklist() {
   const [data, setData] = useState(null);
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
       const res = await fetch('/api/website-stock?resource=golive');
-      setData(res.ok ? await res.json() : null);
+      // 401/403 = not for this login → nothing shown. Anything else that fails is said (review m3).
+      if (res.status === 401 || res.status === 403) { setData(null); setFailed(false); return; }
+      if (!res.ok) throw new Error('not ok');
+      setData(await res.json());
+      setFailed(false);
     } catch {
       setData(null);
+      setFailed(true);
     } finally {
       setLoading(false);
     }
@@ -27,6 +33,14 @@ export default function WebsiteGoLiveChecklist() {
 
   useEffect(() => { load(); }, [load]);
 
+  if (failed) {
+    return (
+      <p role="status" className="mb-6 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+        Couldn't load the website go-live checklist.{' '}
+        <button type="button" onClick={load} className="underline focus:outline-none focus:ring-2 focus:ring-[#B50B1D]">Try again</button>
+      </p>
+    );
+  }
   if (!data || !Array.isArray(data.items)) return null;
 
   return (
@@ -42,7 +56,7 @@ export default function WebsiteGoLiveChecklist() {
           {loading ? 'Checking…' : 'Check again'}
         </button>
       </div>
-      <p className={`mb-3 text-sm ${data.ready ? 'text-green-800' : 'text-amber-800'}`}>{goLiveSummary(data)}</p>
+      <p aria-live="polite" className={`mb-3 text-sm ${data.ready ? 'text-green-800' : 'text-amber-800'}`}>{goLiveSummary(data)}</p>
       <ul className="divide-y divide-gray-100 text-sm">
         {data.items.map((it) => (
           <li key={it.key} className="flex flex-wrap items-start gap-2 py-1.5">
@@ -55,6 +69,7 @@ export default function WebsiteGoLiveChecklist() {
       </ul>
       <p className="mt-3 text-xs text-gray-600">
         Read-only. This card changes nothing: dry run is switched in Vercel by the owner, never from the portal.
+        The connection and secret checks are for {data.environment && data.environment !== 'this environment' ? data.environment : 'the environment you are viewing'} only. Check the other one on its own address.
       </p>
     </section>
   );

@@ -42,3 +42,16 @@ test('not a superadmin (server refuses) → nothing shown', async () => {
   await waitFor(() => expect(calls.length).toBe(1));
   expect(container).toBeEmptyDOMElement();
 });
+
+test('review m3: a server error is said, not hidden', async () => {
+  global.fetch = jest.fn(async () => ({ ok: false, status: 500, json: async () => ({}) }));
+  render(<WebsiteGoLiveChecklist />);
+  expect(await screen.findByText(/couldn't load the website go-live checklist/i)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /try again/i })).toBeInTheDocument();
+});
+
+test('review I3: the footer names the environment the env checks read', async () => {
+  mock({ items, ready: true, live: true, environment: 'Production' });
+  render(<WebsiteGoLiveChecklist />);
+  expect(await screen.findByText(/checks are for Production only/i)).toBeInTheDocument();
+});
