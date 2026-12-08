@@ -34,7 +34,7 @@ const ITEMS = [
 ];
 
 // --- stateful fake database (same shape as woo-collection-smoke) --------------------------
-function fakeDb({ hasCollection = true } = {}) {
+function fakeDb({ hasCollection = true, failPromote = false } = {}) {
   const st = { outbox: [], items: ITEMS.map((x) => ({ ...x })), coll: { id: 30, name: 'Fernwood Box Hill', status: 'Completed', inventory_applied_at: null }, syncLog: [], nextId: 1, tx: [], locked: [] };
   const res = (rows) => ({ rows, rowCount: rows.length });
   const json = (v) => (typeof v === 'string' ? JSON.parse(v) : v);
@@ -60,7 +60,9 @@ function fakeDb({ hasCollection = true } = {}) {
       }
       if (/p22:promote/.test(t)) {
         if (!/status = 'dry_run'/.test(t)) throw new Error('promote must only take dry_run rows');
-        const hit = st.outbox.filter((o) => o.collection_id === params[0] && o.status === 'dry_run');
+        if (!/\? 'live_from_dry_run'/.test(t)) throw new Error('promote must skip rows already sent live once');
+        if (failPromote) throw new Error('db blip');
+        const hit = st.outbox.filter((o) => o.collection_id === params[0] && o.status === 'dry_run' && !json(o.result)?.live_from_dry_run);
         for (const o of hit) { o.status = 'pending'; o.result = { ...(json(o.result) || {}), live_from_dry_run: { by: params[1], at: 'now' } }; }
         return res(hit.map((o) => ({ id: o.id, sku: o.sku, qty: o.qty })));
       }
@@ -154,6 +156,30 @@ console.log('Send dry-run lines live');
   check('Apply Stock to Website retries them once', db.st.outbox.every((o) => o.status === 'sent') && w.products.get(102).stock_quantity === 3);
 }
 
+console.log('review fixes (9 Dec 2026)');
+{
+  // #4: a row sent live once that went back to dry_run (switch turned on again) is never taken again.
+  const { db, woo } = await sentDuringDryRun();
+  db.st.outbox[0].result = { by: 'GS', live_from_dry_run: { by: 'GS', at: 'earlier' } };
+  const view = await getCollectionWebsite(db, 30, { env: ON });
+  check('#4 a line already sent live once is not offered again', view.dryRunLines.rows === 2, JSON.stringify(view.dryRunLines));
+  const r = await sendDryRunLinesLive(db, 30, { actorId: 'GS', env: ON, woo, now });
+  check('#4 …and not taken again by the button', r.lines === 2 && db.st.outbox[0].status === 'dry_run');
+  // #5: the SKUs are listed so the superadmin can check them first.
+  const v2 = await getCollectionWebsite((await sentDuringDryRun()).db, 30, { env: ON });
+  check('#5 GET lists the dry-run SKUs', JSON.stringify(v2.dryRunLines.skus) === JSON.stringify(['TEC-TR600', 'LFT-BN1', 'NEW-SKU1']), JSON.stringify(v2.dryRunLines));
+  check('#5 confirm names the SKUs', /SKUs: TEC-TR600, LFT-BN1/.test(dryRunLiveConfirmText({ lines: 2, units: 3, skus: ['TEC-TR600', 'LFT-BN1'] })));
+}
+{
+  // #2: a database error while taking the lines rolls back and is rethrown (the handler answers 500).
+  const db = fakeDb({ failPromote: true });
+  const woo = site();
+  db.st.outbox.push({ id: 50, workorder_id: null, collection_id: 30, sku: 'LFT-BN1', qty: 1, kind: 'increase', status: 'dry_run', attempts: 1, result: { by: 'GS' }, last_error: null });
+  let threw = null;
+  try { await sendDryRunLinesLive(db, 30, { actorId: 'GS', env: ON, woo, now }); } catch (e) { threw = e; }
+  check('#2 db error → rolled back and rethrown, nothing sent', threw && /db blip/.test(threw.message) && db.st.tx.at(-1) === 'ROLLBACK' && woo.writes === 0 && db.st.outbox[0].status === 'dry_run');
+}
+
 console.log('refusals');
 {
   const { db, woo } = await sentDuringDryRun();
@@ -184,7 +210,7 @@ console.log('API — /api/collections?resource=website-dryrun-live (superadmin o
   const { default: collections } = await import('../lib/handlers/collections.js');
   const tok = (id, roles) => `Bearer ${jwt.sign({ id, email: `${id}@x`, roles }, process.env.JWT_SECRET)}`;
   const ACCESS = { GS: 'superadmin', GM: 'staff', SF: 'staff', TE: 'technician' };
-  const call = async (method, resource, { auth, body, idHeader } = {}) => {
+  const call = async (method, resource, { auth, body, idHeader, failUsers = false, failLive = false } = {}) => {
     const calls = { live: [], get: [] };
     const res = { statusCode: 200, payload: null, headers: {} };
     res.status = (c) => { res.statusCode = c; return res; };
@@ -193,6 +219,7 @@ console.log('API — /api/collections?resource=website-dryrun-live (superadmin o
     res.setHeader = (k, v) => { res.headers[k] = v; };
     const db = {
       async query(sql, params = []) {
+        if (/FROM users WHERE id = \$1/i.test(sql) && failUsers) throw new Error('users blip');
         if (/FROM users WHERE id = \$1/i.test(sql)) return { rows: ACCESS[params[0]] ? [{ id: params[0], access: ACCESS[params[0]] }] : [], rowCount: 1 };
         return { rows: [], rowCount: 0 };
       },
@@ -202,7 +229,7 @@ console.log('API — /api/collections?resource=website-dryrun-live (superadmin o
     await collections({ method, query: { resource, id: '30' }, body, headers }, res, [], {
       getClient: async () => db, env: ON,
       getCollectionWebsite: async (c, id, o) => { calls.get.push({ id, o }); return { found: true, available: true, items: [], dryRunLines: { rows: 2, units: 3 } }; },
-      sendDryRunLinesLive: async (c, id, o) => { calls.live.push({ id, o }); return { ok: true, lines: 2, units: 3, summary: {} }; },
+      sendDryRunLinesLive: async (c, id, o) => { calls.live.push({ id, o }); if (failLive) throw new Error('db blip'); return { ok: true, lines: 2, units: 3, summary: {} }; },
     });
     return { code: res.statusCode, body: res.payload, calls };
   };
@@ -226,6 +253,12 @@ console.log('API — /api/collections?resource=website-dryrun-live (superadmin o
   check('GET website tells a superadmin they may use the button', r.code === 200 && r.body.canSendDryRunLive === true);
   r = await call('GET', 'website', { auth: tok('GM', ['staff']) });
   check('…and the marketing lead that they may not', r.code === 200 && r.body.canSendDryRunLive === false);
+  r = await call('GET', 'website', { auth: tok('GS', ['superadmin']), failUsers: true });
+  check('review #1: a failed role lookup still loads the panel (button hidden)', r.code === 200 && r.body.canSendDryRunLive === false && r.calls.get.length === 1);
+  r = await call('POST', 'website-dryrun-live', { auth: tok('ZZ', ['superadmin']), body: { confirm: true } });
+  check('review #3: signed in but no users row → 403, never a sign-out 401', r.code === 403 && r.calls.live.length === 0);
+  r = await call('POST', 'website-dryrun-live', { auth: tok('GS', ['superadmin']), body: { confirm: true }, failLive: true });
+  check('review #2: an error while sending → 500', r.code === 500);
 }
 
 console.log(`\nwoo-collection-dryrun-live smoke: ${passed} checks passed`);

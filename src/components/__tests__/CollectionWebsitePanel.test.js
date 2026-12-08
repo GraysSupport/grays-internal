@@ -63,3 +63,19 @@ test('no dry-run lines → no button', async () => {
   await screen.findByRole('button', { name: /apply stock to website/i });
   expect(screen.queryByRole('button', { name: /send dry-run lines live/i })).not.toBeInTheDocument();
 });
+
+test('review #7: a refused send shows the server error and lists the SKUs in the confirm', async () => {
+  const toast = require('react-hot-toast').default;
+  const err = jest.spyOn(toast, 'error');
+  const calls = [];
+  global.fetch = jest.fn(async (url, init) => {
+    calls.push({ url: String(url), init });
+    if (init?.method === 'POST') return { ok: false, status: 409, json: async () => ({ error: 'The website is still in dry run — this is for after go-live' }) };
+    return { ok: true, status: 200, json: async () => ({ ...base, canSendDryRunLive: true, dryRunLines: { rows: 1, units: 2, skus: ['LFT-BN1'] } }) };
+  });
+  const confirm = jest.spyOn(window, 'confirm').mockReturnValue(true);
+  render(<CollectionWebsitePanel collectionId="30" />);
+  fireEvent.click(await screen.findByRole('button', { name: /send dry-run lines live/i }));
+  expect(confirm).toHaveBeenCalledWith(expect.stringContaining('SKUs: LFT-BN1'));
+  await waitFor(() => expect(err).toHaveBeenCalledWith(expect.stringMatching(/still in dry run/i), expect.anything()));
+});

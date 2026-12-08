@@ -32,10 +32,9 @@ export function canTick(item) {
  * P22: the confirmation before a superadmin sends a collection's dry-run lines live (one-off).
  * Until then those lines count as sent — GS may already have done them by hand.
  */
-export function dryRunLiveConfirmText({ lines, units }) {
+export function dryRunLiveConfirmText({ lines, units, skus = [] }) {
   const what = `${plural(Number(lines) || 0, 'line', 'lines')} (${plural(Number(units) || 0, 'unit', 'units')})`;
-  return `Send ${what} recorded during the dry run to the website now? This is a one-off for this collection.
-
-`
-    + 'Only do this if nobody has already added this stock on the website by hand — otherwise it is added twice.';
+  const list = (skus || []).length ? `\n\nSKUs: ${skus.join(', ')}` : '';
+  return `Send ${what} recorded during the dry run to the website now? This is a one-off for this collection.${list}\n\n`
+    + 'Only do this if nobody has already added this stock (or created these products) on the website by hand — otherwise it is added twice.';
 }

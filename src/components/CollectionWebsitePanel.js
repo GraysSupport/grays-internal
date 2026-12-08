@@ -75,7 +75,7 @@ export default function CollectionWebsitePanel({ collectionId }) {
   const dryLiveBlocked = !data.enabled ? 'Website stock sync is switched off' : data.dryRun ? 'Available once the website dry run is switched off' : '';
   const sendDryLive = async () => {
     // eslint-disable-next-line no-alert
-    if (!window.confirm(dryRunLiveConfirmText({ lines: dryLines, units: dryUnits }))) return;
+    if (!window.confirm(dryRunLiveConfirmText({ lines: dryLines, units: dryUnits, skus: data.dryRunLines?.skus }))) return;
     setBusy(true);
     const id = toast.loading('Sending the dry-run lines to the website…');
     try {
@@ -128,7 +128,7 @@ export default function CollectionWebsitePanel({ collectionId }) {
       {showDryLive && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-gray-50 px-3 py-2">
           <p className="text-sm text-gray-700">
-            {dryLines} {dryLines === 1 ? 'line' : 'lines'} ({dryUnits} {dryUnits === 1 ? 'unit' : 'units'}) recorded during the dry run — counted as sent, not on the website unless done by hand.
+            {dryLines} {dryLines === 1 ? 'line' : 'lines'} ({dryUnits} {dryUnits === 1 ? 'unit' : 'units'}) recorded during the dry run. Counted as sent. Only on the website if someone added them by hand.
           </p>
           <button
             type="button"
