@@ -132,6 +132,7 @@ function fakeDb({ hasKind = true, salesperson = 'JS', ecommerce = false, woStatu
       }
       if (/^INSERT INTO woo_stock_outbox \(workorder_id, sku, qty\) VALUES/i.test(t)) { add({ workorder_id: params[0], sku: params[1], qty: params[2] }); return { rows: [], rowCount: 1 }; }
       if (/g25e:untick/.test(t)) { st.wo.ecommerce = false; return { rows: [], rowCount: 1 }; }
+      if (/p19:untick/.test(t)) { const hit = st.wo.ecommerce === true && st.wo.status === 'Cancelled' && (params[0] || []).includes(7); if (hit) st.wo.ecommerce = false; return { rows: [], rowCount: hit ? 1 : 0 }; }
       if (/^UPDATE woo_stock_outbox SET status = 'pending', last_error = NULL WHERE workorder_id = \$1 AND status = 'cancelled'/i.test(t)) {
         const hit = st.outbox.filter((x) => x.workorder_id === params[0] && x.status === 'cancelled' && (!/kind = 'decrease'/.test(t) || x.kind === 'decrease'));
         for (const x of hit) { x.status = 'pending'; x.last_error = null; }
@@ -631,6 +632,7 @@ const wbCancel = async (orders, { invoice = '19623', env = ON, salesperson = 'WB
 {
   const { db, woo } = await wbCancel([{ id: 19623, status: 'refunded', line_items: [{ sku: 'TEC-TR600', quantity: 1 }] }]);
   check('refunded in WooCommerce (restock is optional there) → a person checks, nothing written', woo.writes === 0 && incs(db)[0].status === 'needs_human' && /refund/i.test(incs(db)[0].last_error) && incs(db)[0].result?.action === 'manual');
+  check('P32: …and E-Commerce is unticked so GS\'s popup lists the cancelled workorder (P19)', db.st.wo.ecommerce === false);
 }
 {
   const { db, woo } = await wbCancel([{ id: 19623, status: 'cancelled', line_items: [{ sku: 'OTHER-SKU', quantity: 1 }] }]);
@@ -705,6 +707,38 @@ const wbCancel = async (orders, { invoice = '19623', env = ON, salesperson = 'WB
   const c = createWooClient({ env: { WOO_BASE_URL: 'https://staging.example.com', WOO_CONSUMER_KEY: 'k', WOO_CONSUMER_SECRET: 's' }, fetch });
   const { websiteOrderRestocked } = await import('../lib/wooStock.js');
   check('review m9: real client 403 → given back as before (null)', (await websiteOrderRestocked(c, '19623', 'TEC-TR600')) === null);
+}
+
+console.log('P19 — a cancelled workorder whose add-back needs a person shows in GS\'s popup');
+{
+  // The sale reached the website, so E-Commerce was ticked automatically; then the whole workorder
+  // is cancelled and the add-back can't be done automatically (product not on the website).
+  const db = fakeDb({ woStatus: 'Cancelled', ecommerce: true, items: [{ product_id: 'TEC-TR600', status: 'Canceled' }] });
+  db.add({ sku: 'TEC-TR600', qty: 1, status: 'sent', result: { action: 'decrease', before: 3, after: 2 } });
+  await cancelItem(db);
+  check('setup: add-back queued (pending) and E-Commerce still ticked', incs(db)[0].status === 'pending' && db.st.wo.ecommerce === true);
+  await syncWorkorderWebsiteStock(db, 7, { woo: createMockWoo([]), env: ON, now });
+  check('add-back needs a person → E-Commerce unticked, so GS\'s popup lists it', incs(db)[0].status === 'needs_human' && db.st.wo.ecommerce === false, JSON.stringify({ o: incs(db)[0], wo: db.st.wo }));
+}
+{
+  const db = fakeDb({ woStatus: 'Cancelled', ecommerce: true, items: [{ product_id: 'TEC-TR600', status: 'Canceled' }] });
+  db.add({ sku: 'TEC-TR600', qty: 1, status: 'sent', result: { action: 'decrease', before: 3, after: 2 } });
+  await cancelItem(db);
+  await syncWorkorderWebsiteStock(db, 7, { woo: createMockWoo([product(2, false)], { failUpdates: true }), env: ON, now });
+  check('website didn\'t confirm the add-back → needs a person, E-Commerce unticked', incs(db)[0].status === 'needs_human' && db.st.wo.ecommerce === false);
+}
+{
+  const db = fakeDb({ woStatus: 'Work Ordered', ecommerce: true, items: [{ product_id: 'TEC-TR600', status: 'Canceled' }, { product_id: 'X', status: 'Completed' }] });
+  db.add({ sku: 'TEC-TR600', qty: 1, status: 'sent', result: { action: 'decrease', before: 3, after: 2 } });
+  await cancelItem(db);
+  await syncWorkorderWebsiteStock(db, 7, { woo: createMockWoo([]), env: ON, now });
+  check('a live (not cancelled) workorder is never unticked by P19', incs(db)[0].status === 'needs_human' && db.st.wo.ecommerce === true);
+}
+{
+  const { untickCancelledForAddBack } = await import('../lib/wooStock.js');
+  const boom = { async query() { throw new Error('db blip'); } };
+  check('the untick is best-effort (never throws)', (await untickCancelledForAddBack(boom, [7])) === 0);
+  check('nothing to untick → no query', (await untickCancelledForAddBack(boom, [])) === 0);
 }
 console.log('migration 0016 (Neon dev only, additive + reversible)');
 {

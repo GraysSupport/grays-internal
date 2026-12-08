@@ -6,6 +6,7 @@ import DeliveryTabs from '../../components/DeliveryTabs';
 import { currentUserIsWorkshop, identityHeaders } from '../../utils/workshopAccess';
 import { websiteStockSummary } from '../../utils/websiteStock'; // G25 increment 2
 import EcomAutoTickedPopup from '../../components/EcomAutoTickedPopup'; // GS one-time popup (26 Nov 2026)
+import { ecomPopupRows } from '../../utils/ecomPopup'; // P19
 
 function formatDate(iso) {
   if (!iso) return '—';
@@ -54,6 +55,9 @@ export default function ActiveWorkordersPage() {
   // G17: workshop logins (technician / workshop / WK) get no balances and can't create workorders.
   const isWorkshop = useMemo(() => currentUserIsWorkshop(), []);
   const [showEcomPopup, setShowEcomPopup] = useState(false);
+  // P19: cancelled workorders whose website add-back needs GS (server: GS / superadmin / GM only).
+  const [cancelledNeeds, setCancelledNeeds] = useState([]);
+  const [cancelledLoaded, setCancelledLoaded] = useState(false); // the one-time popup waits for it
 
   const navigate = useNavigate();
 
@@ -100,6 +104,13 @@ export default function ActiveWorkordersPage() {
       setLoading(true);
       toast.loading('Loading work orders...', { id: 'wo-load' });
 
+      // P19: GS also loads cancelled workorders whose website add-back needs them — in parallel,
+      // best-effort (a failure never blocks the work order list).
+      const cancelledReq = isGS
+        ? fetch('/api/workorder?resource=ecommerce-cancelled', { headers: identityHeaders() })
+          .then((cr) => (cr.ok ? cr.json() : []))
+          .catch(() => [])
+        : Promise.resolve([]);
       try {
         const res = await fetch('/api/workorder?status=Work%20Ordered', { headers: identityHeaders() });
         const data = await res.json();
@@ -113,7 +124,12 @@ export default function ActiveWorkordersPage() {
           // ✅ GS-only auto popup if any ecommerce=false
           if (isGS) {
             const unChecked = (data || []).filter(w => w?.ecommerce === false);
-            if (unChecked.length > 0) setShowEcomPopup(true);
+            const cancelled = await cancelledReq;
+            if (!mounted) return;
+            const list = Array.isArray(cancelled) ? cancelled : [];
+            setCancelledNeeds(list);
+            setCancelledLoaded(true);
+            if (unChecked.length > 0 || list.length > 0) setShowEcomPopup(true);
           }
         }
 
@@ -121,16 +137,14 @@ export default function ActiveWorkordersPage() {
       } catch (e) {
         toast.error(e.message || 'Failed to load work orders', { id: 'wo-load' });
       } finally {
-        if (mounted) setLoading(false);
+        if (mounted) { setLoading(false); setCancelledLoaded(true); }
       }
     })();
 
     return () => { mounted = false; };
   }, [navigate, isGS]);
 
-  const ecommerceUnchecked = useMemo(() => {
-    return (rows || []).filter(w => w?.ecommerce === false);
-  }, [rows]);
+  const ecommerceUnchecked = useMemo(() => ecomPopupRows(rows, cancelledNeeds), [rows, cancelledNeeds]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -524,7 +538,7 @@ export default function ActiveWorkordersPage() {
 
       {/* Owner, 26 Nov 2026: one-time GS popup — workorders the website update ticked by itself. */}
       {/* Shown after the "Ecommerce checks pending" popup is closed, so two never stack. */}
-      {isGS && !(showEcomPopup && ecommerceUnchecked.length > 0) && <EcomAutoTickedPopup onOpen={(id) => navigate(`./workorder/${id}`)} />}
+      {isGS && cancelledLoaded && !(showEcomPopup && ecommerceUnchecked.length > 0) && <EcomAutoTickedPopup onOpen={(id) => navigate(`./workorder/${id}`)} />}
 
       {/* ✅ GS popup for ecommerce=false */}
       {isGS && showEcomPopup && ecommerceUnchecked.length > 0 && (
@@ -541,6 +555,7 @@ export default function ActiveWorkordersPage() {
                 <div className="text-lg font-semibold">Ecommerce checks pending</div>
                 <div className="text-sm text-gray-600">
                   These workorders have <span className="font-mono">ecommerce = false</span> (not checked off).
+                  {ecommerceUnchecked.some((w) => w.cancelled) && ' Cancelled ones are here because their website stock needs adding back by hand — tick Check Ecommerce once it is done.'}
                 </div>
               </div>
               <button
@@ -567,7 +582,10 @@ export default function ActiveWorkordersPage() {
                   <tbody className="divide-y divide-gray-100">
                     {ecommerceUnchecked.map((w) => (
                       <tr key={w.workorder_id} className="bg-white">
-                        <td className="px-3 py-2 text-sm font-medium">{w.invoice_id ?? '—'}</td>
+                        <td className="px-3 py-2 text-sm font-medium">
+                          {w.invoice_id ?? '—'}
+                          {w.cancelled && <span className="ml-2 rounded bg-gray-200 px-1.5 py-0.5 text-xs font-normal text-gray-800">Cancelled</span>}
+                        </td>
                         <td className="px-3 py-2 text-sm">{w.customer_name ?? '—'}</td>
                         <td className="px-3 py-2 text-sm">{w.delivery_state ?? '—'}</td>
                         <td className="px-3 py-2 text-sm">{formatDate(w.estimated_completion)}</td>
