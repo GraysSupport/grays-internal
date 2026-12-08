@@ -9,6 +9,7 @@ import { getRoles, hasAnyRole } from '../../utils/auth';
 import { LOT_TRACKER_ROLES } from '../../utils/lotTracker';
 import FreeWeightsTab from '../../components/FreeWeightsTab';
 import WebsiteDriftReport from '../../components/WebsiteDriftReport';
+import WebsiteGoLiveChecklist from '../../components/WebsiteGoLiveChecklist'; // P27
 import { currentUserIsWorkshop } from '../../utils/workshopAccess';
 import { websiteStockCell } from '../../utils/websiteStockColumn';
 import useTabKeyboard from '../../hooks/useTabKeyboard';
@@ -228,6 +229,7 @@ export default function ProductsPage() {
         {tab === 'website-drift' ? (
           <div role="tabpanel" id="products-panel-website-drift" aria-labelledby="products-tab-website-drift">
             <h2 className="mb-4 text-center text-xl font-bold">Website drift</h2>
+            <WebsiteGoLiveChecklist />
             <WebsiteDriftReport />
           </div>
         ) : tab === 'free-weights' ? (

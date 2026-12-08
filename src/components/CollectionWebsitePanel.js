@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { identityHeaders } from '../utils/workshopAccess';
-import { sendConfirmText, notCompletedWarning, reminderText, canTick, sentByText } from '../utils/collectionWebsite';
+import { sendConfirmText, notCompletedWarning, reminderText, canTick, sentByText, dryRunLiveConfirmText } from '../utils/collectionWebsite';
 
 // G25e2 (owner, 19 Nov 2026): "Apply Stock to Website" on the individual collection page.
 // The server only answers superadmins (incl. GS) and the marketing lead (GM) — for anyone else
@@ -67,6 +67,37 @@ export default function CollectionWebsitePanel({ collectionId }) {
     }
   };
 
+  // P22 (owner approved 8 Dec 2026): superadmin-only, one-off "Send dry-run lines live" — the
+  // lines recorded during the dry-run week count as sent until a superadmin presses this.
+  const dryLines = Number(data.dryRunLines?.rows) || 0;
+  const dryUnits = Number(data.dryRunLines?.units) || 0;
+  const showDryLive = data.canSendDryRunLive === true && dryLines > 0;
+  const dryLiveBlocked = !data.enabled ? 'Website stock sync is switched off' : data.dryRun ? 'Available once the website dry run is switched off' : '';
+  const sendDryLive = async () => {
+    // eslint-disable-next-line no-alert
+    if (!window.confirm(dryRunLiveConfirmText({ lines: dryLines, units: dryUnits, skus: data.dryRunLines?.skus }))) return;
+    setBusy(true);
+    const id = toast.loading('Sending the dry-run lines to the website…');
+    try {
+      const r = await fetch(`/api/collections?resource=website-dryrun-live&id=${encodeURIComponent(collectionId)}`, {
+        method: 'POST',
+        headers: identityHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ confirm: true }),
+      });
+      const out = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(out?.error || 'Send failed');
+      const s = out.summary || {};
+      const parts = [s.sent && `${s.sent} updated`, s.drafts && `${s.drafts} draft${s.drafts === 1 ? '' : 's'} created`,
+        s.failed && `${s.failed} failed (press Apply again later)`, s.needsHuman && `${s.needsHuman} need you`, s.waiting && `${s.waiting} still waiting`].filter(Boolean);
+      toast.success(out.lines ? `Dry-run lines sent live: ${parts.join(', ') || 'queued'}` : 'No dry-run lines left to send', { id });
+    } catch (e) {
+      toast.error(e.message || 'Send failed', { id });
+    } finally {
+      setBusy(false);
+      load();
+    }
+  };
+
   const toggle = (itemId) => setTicked((prev) => {
     const next = new Set(prev);
     if (next.has(itemId)) next.delete(itemId); else next.add(itemId);
@@ -94,6 +125,22 @@ export default function CollectionWebsitePanel({ collectionId }) {
         </button>
       </div>
       {!data.available && data.reason && <p className="px-3 py-2 text-sm text-gray-600">{data.reason}.</p>}
+      {showDryLive && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-gray-50 px-3 py-2">
+          <p className="text-sm text-gray-700">
+            {dryLines} {dryLines === 1 ? 'line' : 'lines'} ({dryUnits} {dryUnits === 1 ? 'unit' : 'units'}) recorded during the dry run. Counted as sent. Only on the website if someone added them by hand.
+          </p>
+          <button
+            type="button"
+            onClick={sendDryLive}
+            disabled={busy || Boolean(dryLiveBlocked)}
+            title={dryLiveBlocked}
+            className="rounded border border-gray-300 bg-white px-4 py-1.5 text-sm text-gray-900 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            Send dry-run lines live
+          </button>
+        </div>
+      )}
 
       {open && data.available && (
         <div id="collection-website-dialog" className="space-y-2 p-3">
