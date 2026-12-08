@@ -27,3 +27,15 @@ export function reminderText(n) {
 export function canTick(item) {
   return item?.state === 'ok' && Number(item?.remaining) > 0;
 }
+
+/**
+ * P22: the confirmation before a superadmin sends a collection's dry-run lines live (one-off).
+ * Until then those lines count as sent — GS may already have done them by hand.
+ */
+export function dryRunLiveConfirmText({ lines, units }) {
+  const what = `${plural(Number(lines) || 0, 'line', 'lines')} (${plural(Number(units) || 0, 'unit', 'units')})`;
+  return `Send ${what} recorded during the dry run to the website now? This is a one-off for this collection.
+
+`
+    + 'Only do this if nobody has already added this stock on the website by hand — otherwise it is added twice.';
+}
