@@ -77,7 +77,7 @@ console.log('website lookup reads the ACF Sold flag (meta_data)');
 
 // --- a stateful fake database ------------------------------------------------------------
 function fakeDb({ hasKind = true, salesperson = 'JS', ecommerce = false, woStatus = 'Work Ordered', items = [] } = {}) {
-  const st = { outbox: [], logs: [], syncLog: [], wo: { salesperson, ecommerce, status: woStatus }, items, nextId: 1 };
+  const st = { outbox: [], logs: [], syncLog: [], wo: { salesperson, ecommerce, status: woStatus, invoice_id: '19623' }, items, nextId: 1 };
   const add = (r) => { const row = { id: st.nextId++, workorder_id: 7, kind: 'decrease', reverses_id: null, status: 'pending', attempts: 0, result: null, last_error: null, created_at: new Date(0), ...r }; st.outbox.push(row); return row; };
   const res = (rows) => ({ rows, rowCount: rows.length });
   const json = (v) => (typeof v === 'string' ? JSON.parse(v) : v);
@@ -91,6 +91,7 @@ function fakeDb({ hasKind = true, salesperson = 'JS', ecommerce = false, woStatu
       if (/attname = 'claimed_at'/i.test(t)) return res([{ has: false }]);
       if (/^SELECT salesperson, status::text AS status FROM workorder/i.test(t)) return res([{ salesperson: st.wo.salesperson, status: st.wo.status }]);
       if (/^SELECT status::text AS status FROM workorder/i.test(t)) return res([{ status: st.wo.status }]);
+      if (/p26:invoice/.test(t)) return res([{ invoice_id: st.wo.invoice_id }]);
       // --- G25e1 queue / retake
       if (/g25e:decrease-candidate/.test(t)) {
         const [wo, sku, qty] = params;
@@ -589,6 +590,89 @@ console.log('code review fixes (20 Nov 2026)');
   db.add({ sku: 'TEC-TR600', qty: 1, kind: 'increase', status: 'needs_human', result: { action: 'needs_human' }, last_error: 'More than 10 products' });
   const r = await retryWorkorderWebsiteStock(db, 7, { env: ON, actorId: 'GS', sync: async () => ({}) });
   check('Retry is allowed for a re-openable add-back on a cancelled workorder', r.ok === true, JSON.stringify(r));
+}
+
+console.log('P26 — no double give-back when a website order is also cancelled in WooCommerce');
+{
+  // Adapter: read one order (read-only). 404 → null; other errors thrown.
+  const calls = [];
+  const fetch = async (url, init) => {
+    calls.push({ url, init });
+    if (/orders\/404/.test(url)) return { ok: false, status: 404, json: async () => ({ message: 'Invalid ID.' }) };
+    return { ok: true, json: async () => ({ id: 19623, status: 'cancelled', line_items: [{ sku: 'TEC-TR600', quantity: 1 }] }) };
+  };
+  const c = createWooClient({ env: { WOO_BASE_URL: 'https://staging.example.com', WOO_CONSUMER_KEY: 'k', WOO_CONSUMER_SECRET: 's' }, fetch });
+  const o = await c.findOrder(19623);
+  check('findOrder: one GET /orders/{id}, only id/status/line_items', /\/wp-json\/wc\/v3\/orders\/19623\?_fields=id,status,line_items$/.test(calls[0].url) && (!calls[0].init?.method || calls[0].init.method === 'GET') && o.status === 'cancelled', calls[0].url);
+  check('findOrder: unknown order → null', (await c.findOrder(404)) === null);
+}
+const wbCancel = async (orders, { invoice = '19623', env = ON, salesperson = 'WB' } = {}) => {
+  const db = fakeDb({ salesperson, ecommerce: true, woStatus: 'Cancelled', items: [{ product_id: 'TEC-TR600', status: 'Canceled' }] });
+  db.st.wo.invoice_id = invoice;
+  db.add({ sku: 'TEC-TR600', qty: 1, status: 'sent', result: { action: 'none', before: 3, after: 3 } });
+  await cancelItem(db);
+  const woo = createMockWoo([product(2, false)], { orders });
+  const s = await syncWorkorderWebsiteStock(db, 7, { woo, env, now });
+  return { db, woo, s };
+};
+{
+  // Order of events B: cancelled in WooCommerce first (WooCommerce restocked by itself), then in the portal.
+  const { db, woo, s } = await wbCancel([{ id: 19623, status: 'cancelled', line_items: [{ sku: 'TEC-TR600', quantity: 1 }] }]);
+  check('order already cancelled in WooCommerce → NOT added again (website +1 exactly once)', woo.products.get(101).stock_quantity === 2 && woo.writes === 0, JSON.stringify(s));
+  check('…the add-back is closed with the reason, never retried', incs(db)[0].status === 'cancelled' && /WooCommerce/.test(incs(db)[0].last_error) && incs(db)[0].result?.action === 'woo_restocked');
+  check('…and the workorder log says so', db.st.logs.some((l) => /already put/i.test(l) && /WooCommerce/.test(l)), JSON.stringify(db.st.logs));
+}
+{
+  // Order of events A: the portal first (order still open in WooCommerce) → the portal gives it back.
+  const { db, woo } = await wbCancel([{ id: 19623, status: 'processing', line_items: [{ sku: 'TEC-TR600', quantity: 1 }] }]);
+  check('order still open in WooCommerce → the portal gives it back (2 → 3)', woo.products.get(101).stock_quantity === 3 && incs(db)[0].status === 'sent');
+}
+{
+  const { db, woo } = await wbCancel([{ id: 19623, status: 'refunded', line_items: [{ sku: 'TEC-TR600', quantity: 1 }] }]);
+  check('refunded in WooCommerce (restock is optional there) → a person checks, nothing written', woo.writes === 0 && incs(db)[0].status === 'needs_human' && /refund/i.test(incs(db)[0].last_error) && incs(db)[0].result?.action === 'manual');
+}
+{
+  const { db, woo } = await wbCancel([{ id: 19623, status: 'cancelled', line_items: [{ sku: 'OTHER-SKU', quantity: 1 }] }]);
+  check('a cancelled order WITHOUT this SKU is not this sale → given back as before', woo.products.get(101).stock_quantity === 3 && incs(db)[0].status === 'sent');
+}
+{
+  const { woo } = await wbCancel([], { invoice: 'INV-12' });
+  check('invoice that is not an order number → no lookup, given back as before', woo.products.get(101).stock_quantity === 3 && woo.orderReads === 0);
+  const r2 = await wbCancel([]);
+  check('order not found on the website → given back as before', r2.woo.products.get(101).stock_quantity === 3 && r2.woo.orderReads === 1);
+}
+{
+  const blocked = await (async () => {
+    const d = fakeDb({ salesperson: 'WB', ecommerce: true, woStatus: 'Cancelled', items: [{ product_id: 'TEC-TR600', status: 'Canceled' }] });
+    d.add({ sku: 'TEC-TR600', qty: 1, status: 'sent', result: { action: 'none' } });
+    await cancelItem(d);
+    const w = createMockWoo([product(2, false)], { orderError: 'Website returned 401: Sorry, you cannot list resources.' });
+    await syncWorkorderWebsiteStock(d, 7, { woo: w, env: ON, now });
+    return { d, w };
+  })();
+  check('key without order access (401/403) → given back as before (never stuck)', blocked.w.products.get(101).stock_quantity === 3 && incs(blocked.d)[0].status === 'sent');
+  const slow = await (async () => {
+    const d = fakeDb({ salesperson: 'WB', ecommerce: true, woStatus: 'Cancelled', items: [{ product_id: 'TEC-TR600', status: 'Canceled' }] });
+    d.add({ sku: 'TEC-TR600', qty: 1, status: 'sent', result: { action: 'none' } });
+    await cancelItem(d);
+    const w = createMockWoo([product(2, false)], { orderError: 'Website timed out' });
+    await syncWorkorderWebsiteStock(d, 7, { woo: w, env: ON, now });
+    return { d, w };
+  })();
+  check('order read timed out → failed, retried later, nothing written', slow.w.writes === 0 && incs(slow.d)[0].status === 'failed');
+}
+{
+  // Not a website order: the order is never read.
+  const db = fakeDb({ salesperson: 'JS', woStatus: 'Cancelled', items: [{ product_id: 'TEC-TR600', status: 'Canceled' }] });
+  db.add({ sku: 'TEC-TR600', qty: 1, status: 'sent', result: { action: 'decrease', before: 3, after: 2 } });
+  await cancelItem(db);
+  const woo = createMockWoo([product(2, false)], { orders: [{ id: 19623, status: 'cancelled', line_items: [{ sku: 'TEC-TR600' }] }] });
+  await syncWorkorderWebsiteStock(db, 7, { woo, env: ON, now });
+  check('a normal (non-website) sale never reads WooCommerce orders', woo.orderReads === 0 && woo.products.get(101).stock_quantity === 3);
+}
+{
+  const { db, woo } = await wbCancel([{ id: 19623, status: 'cancelled', line_items: [{ sku: 'TEC-TR600', quantity: 1 }] }], { env: DRY });
+  check('dry run: still read-only, and the already-restocked add-back is closed (nothing to do by hand)', woo.writes === 0 && incs(db)[0].status === 'cancelled');
 }
 
 console.log('migration 0016 (Neon dev only, additive + reversible)');
