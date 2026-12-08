@@ -108,4 +108,34 @@ console.log('popup rows (screen)');
   check('no cancelled list (not loaded / not allowed) → popup as before', ecomPopupRows(live, null).length === 1);
 }
 
+console.log('daily job: stuck / given-up add-backs on a cancelled workorder untick E-Commerce');
+{
+  const { runWebsiteStockRetryJob } = await import('../lib/wooStockRetry.js');
+  const unticked = [];
+  let kindAsked = 0;
+  const db = {
+    async query(text, params = []) {
+      const t = String(text).replace(/\s+/g, ' ').trim();
+      if (/to_regclass\('public\.woo_stock_outbox'\)/i.test(t)) return { rows: [{ t: 'woo_stock_outbox' }], rowCount: 1 };
+      if (/attname = 'kind'/i.test(t)) return { rows: [{ has: true }], rowCount: 1 };
+      if (/attname = 'claimed_at'/i.test(t)) return { rows: [{ has: true }], rowCount: 1 };
+      if (/^UPDATE woo_stock_outbox SET status = 'needs_human', result = NULL/i.test(t)) {
+        if (/RETURNING id, workorder_id, sku, kind/.test(t)) kindAsked += 1;
+        const rows = [{ id: 1, workorder_id: 754, sku: 'A', kind: 'increase' }, { id: 2, workorder_id: 760, sku: 'B', kind: 'decrease' }];
+        return { rows, rowCount: rows.length };
+      }
+      if (/^UPDATE woo_stock_outbox SET status = 'needs_human', result = \$3::jsonb/i.test(t)) {
+        if (/RETURNING id, workorder_id, sku, kind/.test(t)) kindAsked += 1;
+        const rows = [{ id: 3, workorder_id: 755, sku: 'C', kind: 'increase' }];
+        return { rows, rowCount: rows.length };
+      }
+      if (/p19:untick/.test(t)) { unticked.push(...params[0]); return { rows: [], rowCount: params[0].length }; }
+      return { rows: [], rowCount: 0 };
+    },
+  };
+  await runWebsiteStockRetryJob(db, { env: { FEATURE_WOO_STOCK_SYNC: 'true' }, sync: async () => ({}), syncCollection: async () => ({}), budgetMs: 1000 });
+  check('both bulk steps return the row kind', kindAsked === 2);
+  check('only add-backs (kind increase) untick their workorder — stuck 754 and given-up 755, not the sale on 760', JSON.stringify(unticked.sort()) === JSON.stringify([754, 755]), JSON.stringify(unticked));
+}
+
 console.log(`\nops-ecom-popup-cancelled smoke: ${passed} checks passed`);
