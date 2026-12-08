@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { identityHeaders } from '../utils/workshopAccess';
-import { sendConfirmText, notCompletedWarning, reminderText, canTick } from '../utils/collectionWebsite';
+import { sendConfirmText, notCompletedWarning, reminderText, canTick, sentByText } from '../utils/collectionWebsite';
 
 // G25e2 (owner, 19 Nov 2026): "Apply Stock to Website" on the individual collection page.
 // The server only answers superadmins (incl. GS) and the marketing lead (GM) — for anyone else
@@ -131,7 +131,11 @@ export default function CollectionWebsitePanel({ collectionId }) {
                       <td className="p-2 font-mono">{it.sku}</td>
                       <td className="p-2">{it.name || '—'}</td>
                       <td className="p-2 text-right">{it.quantity}</td>
-                      <td className="p-2 text-right">{skip ? '—' : it.applied}</td>
+                      <td className="p-2 text-right">
+                        {skip ? '—' : it.applied}
+                        {/* P21: who sent it and when (stored per send; read-only) */}
+                        {!skip && sentByText(it.sentBy) && <div className="text-xs font-normal text-gray-600">{sentByText(it.sentBy)}</div>}
+                      </td>
                       <td className="p-2 text-right">{skip ? '—' : it.remaining}</td>
                       <td className={`p-2 ${TONE[it.tone] || TONE.muted}`}>
                         {it.note || (skip ? 'Not synced' : '')}
