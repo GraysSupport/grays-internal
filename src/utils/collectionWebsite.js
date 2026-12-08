@@ -33,12 +33,16 @@ export function canTick(item) {
  * and when (Melbourne date). Rows that only count as sent say so (dry run / waiting / needs you).
  */
 const SEND_STATE = { dry_run: 'dry run', pending: 'waiting', failed: 'failed — will retry', sending: 'sending', needs_human: 'needs you' };
-export function sentByText(sends) {
+export function sentByText(sends, { sku = false, now = new Date() } = {}) {
   const list = Array.isArray(sends) ? sends : [];
   if (!list.length) return '';
+  const year = (d) => d.toLocaleDateString('en-AU', { timeZone: 'Australia/Melbourne', year: 'numeric' });
   const day = (iso) => {
     const d = new Date(iso);
-    return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-AU', { timeZone: 'Australia/Melbourne', day: 'numeric', month: 'short' });
+    if (Number.isNaN(d.getTime())) return '';
+    // The year only when it isn't this year (review #4).
+    const withYear = year(d) !== year(now);
+    return d.toLocaleDateString('en-AU', { timeZone: 'Australia/Melbourne', day: 'numeric', month: 'short', ...(withYear ? { year: 'numeric' } : {}) });
   };
   const parts = list.map((s) => {
     const who = s.by ? ` by ${s.by}` : '';
@@ -46,5 +50,6 @@ export function sentByText(sends) {
     const state = SEND_STATE[s.status] ? ` (${SEND_STATE[s.status]})` : '';
     return `${Number(s.qty) || 0}${who}${when ? `, ${when}` : ''}${state}`;
   });
-  return `Sent ${parts.join(' · ')}`;
+  // A SKU on several lines: the history is for the SKU, shown once (review #1).
+  return `${sku ? 'This SKU: sent' : 'Sent'} ${parts.join(' · ')}`;
 }

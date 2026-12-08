@@ -117,6 +117,7 @@ export default function CollectionWebsitePanel({ collectionId }) {
               <tbody className="divide-y divide-gray-100">
                 {items.map((it) => {
                   const skip = it.state === 'skip';
+                  const sentNote = skip ? '' : sentByText(it.sentBy, { sku: it.sentBySku }); // P21
                   return (
                     <tr key={it.collection_items_id} className={skip ? 'text-gray-500' : 'text-gray-900'}>
                       <td className="p-2">
@@ -134,7 +135,7 @@ export default function CollectionWebsitePanel({ collectionId }) {
                       <td className="p-2 text-right">
                         {skip ? '—' : it.applied}
                         {/* P21: who sent it and when (stored per send; read-only) */}
-                        {!skip && sentByText(it.sentBy) && <div className="text-xs font-normal text-gray-600">{sentByText(it.sentBy)}</div>}
+                        {sentNote && <div className="mt-0.5 min-w-[9rem] whitespace-normal text-left text-xs font-normal text-gray-600">{sentNote}</div>}
                       </td>
                       <td className="p-2 text-right">{skip ? '—' : it.remaining}</td>
                       <td className={`p-2 ${TONE[it.tone] || TONE.muted}`}>

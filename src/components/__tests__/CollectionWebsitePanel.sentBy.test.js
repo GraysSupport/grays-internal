@@ -21,7 +21,8 @@ beforeEach(() => {
 test('each sent line says who sent it and when', async () => {
   render(<CollectionWebsitePanel collectionId="30" />);
   fireEvent.click(await screen.findByRole('button', { name: /apply stock to website/i }));
-  expect(screen.getByText('Sent 2 by GS, 20 Nov · 1 by GM, 22 Nov (dry run)')).toBeInTheDocument();
+  // The year appears only when it isn't the current year, so allow it.
+  expect(screen.getByText(/^Sent 2 by GS, 20 Nov( 2026)? · 1 by GM, 22 Nov( 2026)? \(dry run\)$/)).toBeInTheDocument();
 });
 
 test('a line with nothing sent shows no "Sent …" note', async () => {
