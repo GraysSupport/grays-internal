@@ -42,7 +42,8 @@ const COPY = {
 // P26 (owner approved 8 Dec 2026): a website order (salesperson WB). The portal puts its stock back
 // on the website, so WooCommerce must not restock it as well. A WooCommerce cancel restocks by
 // itself — done FIRST, the portal sees it and doesn't add the stock again.
-export const WEBSITE_ORDER_NOTE = 'Website order: the portal puts its stock back on the website. If you also cancel it in WooCommerce, do that first. If you refund it in WooCommerce, leave "Restock refunded items" unticked.';
+export const WEBSITE_ORDER_NOTE = 'Website order: the portal puts its stock back on the website. If you also cancel it in WooCommerce, do that before you confirm here. If you refund it in WooCommerce, leave "Restock refunded items" unticked.';
+// Keep in step with the server's WOO_SKIP_SALESPERSON (default 'WB', lib/wooStock.js skipSalespeople).
 const WEBSITE_ORDER_SALESPEOPLE = ['WB'];
 export const isWebsiteOrder = (salesperson) => WEBSITE_ORDER_SALESPEOPLE.includes(String(salesperson ?? '').trim().toUpperCase());
 

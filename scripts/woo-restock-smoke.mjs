@@ -101,7 +101,8 @@ function fakeDb({ hasKind = true, salesperson = 'JS', ecommerce = false, woStatu
       }
       if (/g25e:increase-candidate/.test(t)) {
         const [wo, sku, qty] = params;
-        const rows = st.outbox.filter((x) => x.workorder_id === wo && x.sku === sku && x.kind === 'increase' && x.status !== 'cancelled' && !reversed(x.id))
+        const wooRestocked = (x) => /woo_restocked/.test(t) && x.status === 'cancelled' && json(x.result)?.action === 'woo_restocked';
+        const rows = st.outbox.filter((x) => x.workorder_id === wo && x.sku === sku && x.kind === 'increase' && (x.status !== 'cancelled' || wooRestocked(x)) && !reversed(x.id))
           .sort((a, b) => (Number(b.qty) === Number(qty)) - (Number(a.qty) === Number(qty)) || b.id - a.id);
         return res(rows.slice(0, 1).map((x) => ({ ...x })));
       }
@@ -603,7 +604,7 @@ console.log('P26 — no double give-back when a website order is also cancelled 
   };
   const c = createWooClient({ env: { WOO_BASE_URL: 'https://staging.example.com', WOO_CONSUMER_KEY: 'k', WOO_CONSUMER_SECRET: 's' }, fetch });
   const o = await c.findOrder(19623);
-  check('findOrder: one GET /orders/{id}, only id/status/line_items', /\/wp-json\/wc\/v3\/orders\/19623\?_fields=id,status,line_items$/.test(calls[0].url) && (!calls[0].init?.method || calls[0].init.method === 'GET') && o.status === 'cancelled', calls[0].url);
+  check('findOrder: one GET /orders/{id}, only id/status/line_items/refunds', /\/wp-json\/wc\/v3\/orders\/19623\?_fields=id,status,line_items,refunds$/.test(calls[0].url) && (!calls[0].init?.method || calls[0].init.method === 'GET') && o.status === 'cancelled', calls[0].url);
   check('findOrder: unknown order → null', (await c.findOrder(404)) === null);
 }
 const wbCancel = async (orders, { invoice = '19623', env = ON, salesperson = 'WB' } = {}) => {
@@ -675,6 +676,36 @@ const wbCancel = async (orders, { invoice = '19623', env = ON, salesperson = 'WB
   check('dry run: still read-only, and the already-restocked add-back is closed (nothing to do by hand)', woo.writes === 0 && incs(db)[0].status === 'cancelled');
 }
 
+{
+  const { db, woo } = await wbCancel([{ id: 19623, status: 'pending', line_items: [{ sku: 'TEC-TR600', quantity: 1 }] }]);
+  check('review I1: order moved back to Pending payment (WooCommerce restocks that too) → a person checks, nothing written', woo.writes === 0 && incs(db)[0].status === 'needs_human' && /Pending/.test(incs(db)[0].last_error));
+  const r2 = await wbCancel([{ id: 19623, status: 'failed', line_items: [{ sku: 'TEC-TR600', quantity: 1 }] }]);
+  check('review I1: any other unclear order state → a person checks', r2.woo.writes === 0 && incs(r2.db)[0].status === 'needs_human');
+  const r3 = await wbCancel([{ id: 19623, status: 'on-hold', line_items: [{ sku: 'TEC-TR600', quantity: 1 }] }]);
+  check('review I1: on-hold (still being fulfilled) → given back as before', r3.woo.products.get(101).stock_quantity === 3);
+}
+{
+  const { db, woo } = await wbCancel([{ id: 19623, status: 'processing', refunds: [{ id: 5, total: '-1795' }], line_items: [{ sku: 'TEC-TR600', quantity: 1 }] }]);
+  check('review I2: a partial refund on a still-open order → a person checks, nothing written', woo.writes === 0 && incs(db)[0].status === 'needs_human' && /refund/i.test(incs(db)[0].last_error));
+}
+{
+  // review I3: reopened after WooCommerce restocked it → a person takes it off (never automatic).
+  const { db } = await wbCancel([{ id: 19623, status: 'cancelled', line_items: [{ sku: 'TEC-TR600', quantity: 1 }] }]);
+  db.st.wo.status = 'Work Ordered';
+  const n = await retakeWebsiteStock(db, { workorderId: 7, items: [{ product_id: 'TEC-TR600', quantity: 1, is_custom: false }] }, { env: ON });
+  const take = db.st.outbox.find((x) => x.kind === 'decrease' && x.reverses_id === incs(db)[0].id);
+  check('review I3: reopen after a WooCommerce restock → a needs-you take-off, linked to the closed add-back', n === 0 && take && take.status === 'needs_human' && take.result?.action === 'manual' && /un-cancel/i.test(take.last_error), JSON.stringify(db.st.outbox));
+  check('review I3: …logged, and GS sees it (E-Commerce unticked)', db.st.logs.some((l) => /Reopened after WooCommerce restocked/.test(l)) && db.st.wo.ecommerce === false);
+  const again = await retakeWebsiteStock(db, { workorderId: 7, items: [{ product_id: 'TEC-TR600', quantity: 1, is_custom: false }] }, { env: ON });
+  check('review I3: …only once', again === 0 && db.st.outbox.filter((x) => x.kind === 'decrease' && x.reverses_id === incs(db)[0].id).length === 1);
+}
+{
+  // review m9: the real client turns a 403 into err.status, which the check treats as "can't read orders".
+  const fetch = async () => ({ ok: false, status: 403, json: async () => ({ message: 'Sorry, you cannot view this resource.' }) });
+  const c = createWooClient({ env: { WOO_BASE_URL: 'https://staging.example.com', WOO_CONSUMER_KEY: 'k', WOO_CONSUMER_SECRET: 's' }, fetch });
+  const { websiteOrderRestocked } = await import('../lib/wooStock.js');
+  check('review m9: real client 403 → given back as before (null)', (await websiteOrderRestocked(c, '19623', 'TEC-TR600')) === null);
+}
 console.log('migration 0016 (Neon dev only, additive + reversible)');
 {
   const { readFileSync } = await import('node:fs');

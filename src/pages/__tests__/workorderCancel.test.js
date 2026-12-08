@@ -106,7 +106,7 @@ test('P26: cancelling a website order (WB) explains not to restock it in WooComm
   fireEvent.click(screen.getByRole('button', { name: 'Cancel workorder' }));
   const dialog = screen.getByRole('dialog', { name: /cancel this workorder/i });
   expect(dialog).toHaveTextContent(/website order/i);
-  expect(dialog).toHaveTextContent(/do that first/i);
+  expect(dialog).toHaveTextContent(/before you confirm here/i);
   expect(dialog).toHaveTextContent(/Restock refunded items" unticked/i);
 });
 
