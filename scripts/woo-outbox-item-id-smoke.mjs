@@ -10,7 +10,8 @@
 //   node scripts/woo-outbox-item-id-smoke.mjs
 
 import { readFileSync } from 'node:fs';
-import { queueWooStock, outboxHasItemId } from '../lib/wooStock.js';
+import { queueWooStock, outboxHasItemId, syncWorkorderWebsiteStock } from '../lib/wooStock.js';
+import { createMockWoo } from '../lib/woocommerce.mock.js';
 import { queueWebsiteAddBack, retakeWebsiteStock } from '../lib/wooRestock.js';
 
 let passed = 0;
@@ -57,6 +58,20 @@ function fakeDb({ hasItemId = true } = {}) {
         const rows = st.outbox.filter((x) => x.workorder_id === wo && x.sku === sku && x.kind === 'increase' && x.status !== 'cancelled' && !reversed(x.id) && byItem(t, x, item))
           .sort((a, b) => pref(b) - pref(a) || (Number(b.qty) === Number(qty)) - (Number(a.qty) === Number(qty)) || b.id - a.id);
         return res(rows.slice(0, 1).map((x) => ({ ...x })));
+      }
+      if (/g25e:any-row/.test(t)) {
+        const [wo, sku, item] = params;
+        const rows = st.outbox.filter((x) => x.workorder_id === wo && x.sku === sku && x.kind === 'decrease' && byItem(t, x, item));
+        return res(rows.slice(0, 1).map((x) => ({ id: x.id })));
+      }
+      if (/g25e:reopen-sale/.test(t)) {
+        const [wo, sku, item] = params;
+        const pref = prefItem(t, item);
+        const r = st.outbox.filter((x) => x.workorder_id === wo && x.sku === sku && x.kind === 'decrease' && x.status === 'cancelled' && byItem(t, x, item))
+          .sort((a, b) => pref(b) - pref(a) || b.id - a.id)[0];
+        if (!r) return res([]);
+        r.status = 'pending'; r.last_error = null;
+        return res([{ id: r.id }]);
       }
       if (/g25e:close-row/.test(t)) {
         const r = st.outbox.find((x) => x.id === params[0] && ['pending', 'failed', ...(/needs_human/.test(t) ? ['needs_human'] : [])].includes(x.status));
@@ -128,6 +143,48 @@ console.log('the mis-pairing P20 fixes: two lines of the same SKU');
   db.add({ sku: 'TEC-TR600', qty: 1, status: 'sent', result: { action: 'decrease', before: 3, after: 2 }, workorder_items_id: 12 });
   await queueWebsiteAddBack(db, { workorderId: 7, items: [line(11)], salesperson: 'JS', ecommerce: true }, { env: ON });
   check('another line\'s sale is never taken (line 11 has no sale row → the no-row rule applies)', !incs(db).some((x) => x.reverses_id === 1));
+  check('review #3: …and the no-row rule really runs (E-Commerce ticked → an add-back for line 11, not a silent skip)', incs(db).length === 1 && incs(db)[0].reverses_id == null && incs(db)[0].workorder_items_id === 11, JSON.stringify(db.st.outbox));
+}
+{
+  // review #1: line A (qty 1) and line B (qty 2), both sales closed by the cancel; restore A only.
+  const db = fakeDb();
+  db.add({ sku: 'TEC-TR600', qty: 1, status: 'cancelled', workorder_items_id: 11 });
+  db.add({ sku: 'TEC-TR600', qty: 2, status: 'cancelled', workorder_items_id: 12 });
+  const n = await retakeWebsiteStock(db, { workorderId: 7, items: [line(11)] }, { env: ON, reopenClosedSale: true });
+  check('review #1: restoring line A reopens A\'s closed sale, not B\'s newer one', n === 1 && db.st.outbox[0].status === 'pending' && db.st.outbox[1].status === 'cancelled', JSON.stringify(db.st.outbox));
+  const pre = fakeDb();
+  pre.add({ sku: 'TEC-TR600', qty: 1, status: 'cancelled' }); // written before 0019
+  check('review #1: a closed sale without a line still reopens by SKU', (await retakeWebsiteStock(pre, { workorderId: 7, items: [line(11)] }, { env: ON, reopenClosedSale: true })) === 1);
+}
+
+console.log('review #2: the sync checks the sale\'s own line before sending');
+{
+  // Line 11 was removed (Canceled); line 12 of the same SKU is still live. A pending sale for
+  // line 11 must be closed, not sent — the SKU check alone would have let it through.
+  const st = { outbox: [{ id: 1, workorder_id: 7, sku: 'TEC-TR600', qty: 1, attempts: 0, kind: 'decrease', reverses_id: null, result: null, status: 'pending', workorder_items_id: 11 }], logs: [] };
+  const lines = [{ workorder_items_id: 11, product_id: 'TEC-TR600', status: 'Canceled' }, { workorder_items_id: 12, product_id: 'TEC-TR600', status: 'Completed' }];
+  const res = (rows) => ({ rows, rowCount: rows.length });
+  const db = {
+    async query(text, params = []) {
+      const t = String(text).replace(/\s+/g, ' ').trim();
+      if (/to_regclass\('public\.woo_stock_outbox'\)/i.test(t)) return res([{ t: 'woo_stock_outbox' }]);
+      if (/attname = 'kind'/i.test(t)) return res([{ has: true }]);
+      if (/attname = 'workorder_items_id'/i.test(t)) return res([{ has: true }]);
+      if (/attname = 'claimed_at'/i.test(t)) return res([{ has: false }]);
+      if (/^SELECT salesperson, status::text AS status FROM workorder/i.test(t)) return res([{ salesperson: 'JS', status: 'Work Ordered' }]);
+      if (/^SELECT id, sku, qty, attempts, kind, reverses_id, result, workorder_items_id/i.test(t)) return res(st.outbox.filter((x) => ['pending', 'failed'].includes(x.status)).map((x) => ({ ...x })));
+      if (/^SELECT 1 FROM workorder_items WHERE workorder_items_id = \$1 AND workorder_id = \$2/i.test(t)) return res(lines.filter((l) => l.workorder_items_id === params[0] && l.status !== 'Canceled').map(() => ({ x: 1 })));
+      if (/^SELECT 1 FROM workorder_items WHERE workorder_id = \$1 AND product_id = \$2/i.test(t)) return res(lines.filter((l) => l.product_id === params[1] && l.status !== 'Canceled').map(() => ({ x: 1 })));
+      if (/^UPDATE woo_stock_outbox SET status = 'cancelled'/i.test(t)) { const r = st.outbox.find((x) => x.id === params[0]); r.status = 'cancelled'; r.last_error = params[1]; return res([{}]); }
+      if (/^UPDATE woo_stock_outbox SET status = 'sending'/i.test(t)) { const r = st.outbox.find((x) => x.id === params[0]); r.status = 'sending'; return res([{ id: r.id }]); }
+      if (/^UPDATE woo_stock_outbox SET status = \$2::text/i.test(t)) { const r = st.outbox.find((x) => x.id === params[0]); r.status = params[1]; return res([]); }
+      if (/^INSERT INTO workorder_logs/i.test(t)) { st.logs.push(params[3]); return res([]); }
+      return res([]);
+    },
+  };
+  const woo = createMockWoo([{ id: 101, sku: 'TEC-TR600', stock_quantity: 3, manage_stock: true, meta: { sold: '0' } }]);
+  await syncWorkorderWebsiteStock(db, 7, { woo, env: ON, now: new Date('2026-12-09T03:00:00Z') });
+  check('review #2: the removed line\'s sale is closed, not sent (website untouched)', st.outbox[0].status === 'cancelled' && woo.writes === 0 && woo.products.get(101).stock_quantity === 3, JSON.stringify(st.outbox));
 }
 
 console.log('callers pass the line id');
