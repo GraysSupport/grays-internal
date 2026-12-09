@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { identityHeaders } from '../utils/workshopAccess';
-import { sendConfirmText, notCompletedWarning, reminderText, canTick, dryRunLiveConfirmText } from '../utils/collectionWebsite';
+import { sendConfirmText, notCompletedWarning, reminderText, canTick, sentByText, dryRunLiveConfirmText } from '../utils/collectionWebsite';
 
 // G25e2 (owner, 19 Nov 2026): "Apply Stock to Website" on the individual collection page.
 // The server only answers superadmins (incl. GS) and the marketing lead (GM) — for anyone else
@@ -164,6 +164,7 @@ export default function CollectionWebsitePanel({ collectionId }) {
               <tbody className="divide-y divide-gray-100">
                 {items.map((it) => {
                   const skip = it.state === 'skip';
+                  const sentNote = skip ? '' : sentByText(it.sentBy, { sku: it.sentBySku }); // P21
                   return (
                     <tr key={it.collection_items_id} className={skip ? 'text-gray-500' : 'text-gray-900'}>
                       <td className="p-2">
@@ -178,7 +179,11 @@ export default function CollectionWebsitePanel({ collectionId }) {
                       <td className="p-2 font-mono">{it.sku}</td>
                       <td className="p-2">{it.name || '—'}</td>
                       <td className="p-2 text-right">{it.quantity}</td>
-                      <td className="p-2 text-right">{skip ? '—' : it.applied}</td>
+                      <td className="p-2 text-right">
+                        {skip ? '—' : it.applied}
+                        {/* P21: who sent it and when (stored per send; read-only) */}
+                        {sentNote && <div className="mt-0.5 min-w-[9rem] whitespace-normal text-left text-xs font-normal text-gray-600">{sentNote}</div>}
+                      </td>
                       <td className="p-2 text-right">{skip ? '—' : it.remaining}</td>
                       <td className={`p-2 ${TONE[it.tone] || TONE.muted}`}>
                         {it.note || (skip ? 'Not synced' : '')}
