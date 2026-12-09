@@ -39,7 +39,15 @@ const COPY = {
   },
 };
 
-function ConfirmDialog({ kind, saving, error, onConfirm, onClose }) {
+// P26 (owner approved 8 Dec 2026): a website order (salesperson WB). The portal puts its stock back
+// on the website, so WooCommerce must not restock it as well. A WooCommerce cancel restocks by
+// itself — done FIRST, the portal sees it and doesn't add the stock again.
+export const WEBSITE_ORDER_NOTE = 'Website order: the portal puts its stock back on the website. If you also cancel it in WooCommerce, do that before you confirm here. If you refund it in WooCommerce, leave "Restock refunded items" unticked.';
+// Keep in step with the server's WOO_SKIP_SALESPERSON (default 'WB', lib/wooStock.js skipSalespeople).
+const WEBSITE_ORDER_SALESPEOPLE = ['WB'];
+export const isWebsiteOrder = (salesperson) => WEBSITE_ORDER_SALESPEOPLE.includes(String(salesperson ?? '').trim().toUpperCase());
+
+function ConfirmDialog({ kind, saving, error, onConfirm, onClose, websiteOrder = false }) {
   const c = COPY[kind];
   const keepRef = useRef(null);
   useEffect(() => {
@@ -55,6 +63,9 @@ function ConfirmDialog({ kind, saving, error, onConfirm, onClose }) {
         <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-gray-700">
           {c.body.map((line) => <li key={line}>{line}</li>)}
         </ul>
+        {kind === 'cancel' && websiteOrder && (
+          <p className="mt-3 rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">{WEBSITE_ORDER_NOTE}</p>
+        )}
         {error && <p role="alert" className="mt-3 rounded border border-red-300 bg-red-50 p-2 text-sm text-red-800">{error}</p>}
         <div className="mt-5 flex flex-wrap justify-end gap-2">
           <button ref={keepRef} type="button" onClick={onClose} disabled={saving} className={SECONDARY}>{c.keep}</button>
@@ -65,7 +76,7 @@ function ConfirmDialog({ kind, saving, error, onConfirm, onClose }) {
   );
 }
 
-export default function WorkorderCancel({ workorderId, status, onChanged }) {
+export default function WorkorderCancel({ workorderId, status, onChanged, salesperson }) {
   const navigate = useNavigate();
   const [open, setOpen] = useState(null); // 'cancel' | 'reopen'
   const [saving, setSaving] = useState(false);
@@ -110,7 +121,7 @@ export default function WorkorderCancel({ workorderId, status, onChanged }) {
           <button type="button" onClick={() => setOpen('cancel')} className={SECONDARY}>Cancel workorder</button>
         </div>
       )}
-      {open && <ConfirmDialog kind={open} saving={saving} error={error} onConfirm={confirm} onClose={close} />}
+      {open && <ConfirmDialog kind={open} saving={saving} error={error} onConfirm={confirm} onClose={close} websiteOrder={isWebsiteOrder(salesperson)} />}
     </>
   );
 }

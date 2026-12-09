@@ -874,6 +874,7 @@ export default function WorkorderDetailPage() {
         <WorkorderCancel
           workorderId={id}
           status={wo.status}
+          salesperson={wo.salesperson}
           onChanged={(data) => {
             setWo(data);
             setItems((data.items || []).filter((it) => it.status !== 'Canceled'));

@@ -98,3 +98,22 @@ describe('A cancelled workorder', () => {
     expect(JSON.parse(f.mock.calls[0][1].body)).toEqual({ status: 'Work Ordered', reopen: true });
   });
 });
+
+// P26 (owner approved 8 Dec 2026): a website order's cancel says how to avoid a double give-back.
+test('P26: cancelling a website order (WB) explains not to restock it in WooCommerce as well', async () => {
+  login(['sales']);
+  renderIt({ salesperson: 'wb' });
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel workorder' }));
+  const dialog = screen.getByRole('dialog', { name: /cancel this workorder/i });
+  expect(dialog).toHaveTextContent(/website order/i);
+  expect(dialog).toHaveTextContent(/before you confirm here/i);
+  expect(dialog).toHaveTextContent(/Restock refunded items" unticked/i);
+});
+
+test('P26: any other salesperson → no website-order note', async () => {
+  login(['sales']);
+  renderIt({ salesperson: 'JS' });
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel workorder' }));
+  const dialog = screen.getByRole('dialog', { name: /cancel this workorder/i });
+  expect(dialog).not.toHaveTextContent(/website order/i);
+});
