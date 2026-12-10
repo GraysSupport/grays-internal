@@ -13,10 +13,18 @@ const LABELS = new Map(CONDITION_OPTIONS.map((o) => [o.value, o.label]));
 
 export const conditionLabel = (code) => (code && LABELS.get(code)) || '';
 
-/** The condition a workorder line gets when a product is picked: the product's own, else unchanged. */
-export function conditionForPickedProduct(product, current) {
+/**
+ * The condition a workorder line gets when a product is picked: the product's own. A product with
+ * none leaves the line as it was — unless the line's condition was itself pre-filled by an earlier
+ * pick (review I2), which is cleared so a stale code never carries over. A condition staff chose by
+ * hand (prefilled false) is kept.
+ * @returns {{ condition: string, prefilled: boolean }}
+ */
+export function conditionForPickedProduct(product, current, prefilled = false) {
   const code = product?.condition;
-  return code && LABELS.has(code) ? code : (current ?? '');
+  if (code && LABELS.has(code)) return { condition: code, prefilled: true };
+  if (prefilled) return { condition: '', prefilled: false };
+  return { condition: current ?? '', prefilled: false };
 }
 
 /** Products filter: '' = all, 'missing' = no condition, else that code. */

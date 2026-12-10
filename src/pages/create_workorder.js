@@ -205,7 +205,8 @@ function CreateWorkorderPage() {
     try {
       // Normalize and keep rows that have content OR are explicitly custom
       const cleanedItems = form.items
-        .map((it) => ({
+        // P34: condition_prefilled is screen-only state — never sent.
+        .map(({ condition_prefilled: _prefilled, ...it }) => ({
           ...it,
           quantity: it.quantity === '' ? null : Number(it.quantity),
         }))
@@ -567,7 +568,9 @@ function CreateWorkorderPage() {
                                     updateItem(index, 'is_custom', false);
                                     // P34: pre-fill the line's condition from the product (still editable);
                                     // a product with no condition leaves the line as it was.
-                                    updateItem(index, 'condition', conditionForPickedProduct(p, item.condition));
+                                    const picked = conditionForPickedProduct(p, item.condition, item.condition_prefilled);
+                                    updateItem(index, 'condition', picked.condition);
+                                    updateItem(index, 'condition_prefilled', picked.prefilled);
                                     setOpenProductDropdownIdx(null);
                                     setProductSearch((s) => ({ ...s, [index]: '' }));
                                   }}
@@ -653,7 +656,10 @@ function CreateWorkorderPage() {
                     <select
                       className="border p-2 rounded"
                       value={item.condition}
-                      onChange={(e) => updateItem(index, 'condition', e.target.value)}
+                      onChange={(e) => {
+                        updateItem(index, 'condition', e.target.value);
+                        updateItem(index, 'condition_prefilled', false); // P34: chosen by hand — keep it
+                      }}
                     >
                       <option value="" disabled>Select Condition</option>
                       <option value="New">New</option>

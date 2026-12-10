@@ -153,7 +153,8 @@ export default function ProductsPage() {
       if (!inStockFilter && product.stock > 0) return false;
     }
 
-    if (!matchesConditionFilter(product, conditionFilter)) return false;
+    // Review I1: a filter left in the URL is ignored while the control is hidden (before 0020).
+    if (showCondition && !matchesConditionFilter(product, conditionFilter)) return false;
 
     return true;
   });

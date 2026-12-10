@@ -92,6 +92,7 @@ console.log('\nPUT /api/products?sku=');
   const { res, db } = await call('PUT', ['SF', ['staff']], { query: { sku: 'TREAD' }, body });
   const cw = db.st.writes.find((w) => /condition/.test(w.t));
   check('staff can set the condition', res.statusCode === 200 && cw && cw.params.includes('AT') && cw.params.includes('TREAD'), JSON.stringify(db.st.writes));
+  check('…both updates in one transaction (BEGIN … COMMIT), client released', db.st.sql.includes('BEGIN') && db.st.sql.at(-1) === 'COMMIT' && db.st.released === true);
   check('…the usual fields are still saved', db.st.writes.some((w) => /^UPDATE product SET name=\$1, brand=\$2, stock=\$3, price=\$4 WHERE sku=\$5/.test(w.t)));
 }
 {
@@ -110,7 +111,10 @@ console.log('\nPUT /api/products?sku=');
 {
   const db = makeDb({ hasCol: false });
   const { res } = await call('PUT', ['SF', ['staff']], { query: { sku: 'TREAD' }, body: { name: '95T', brand: 'LF', stock: 2, price: 4995, condition: 'CS' }, db });
-  check('a condition before 0020 → 409 naming the update, nothing written', res.statusCode === 409 && /0020/.test(res.body.error) && db.st.writes.length === 0, JSON.stringify(res.body));
+  check('a condition before 0020 → 409 naming the update, nothing written, client released', res.statusCode === 409 && /0020/.test(res.body.error) && db.st.writes.length === 0 && db.st.released === true, JSON.stringify(res.body));
+  const dbp = makeDb({ hasCol: false });
+  const rp = await call('POST', ['SF', ['staff']], { body: { sku: 'N3', brand: 'LF', name: 'x', stock: 0, price: 1, condition: 'New' }, db: dbp });
+  check('POST with a condition before 0020 → 409 too, nothing written', rp.res.statusCode === 409 && dbp.st.writes.length === 0);
   const db2 = makeDb({ hasCol: false });
   const r2 = await call('PUT', ['SF', ['staff']], { query: { sku: 'TREAD' }, body: { name: '95T', brand: 'LF', stock: 2, price: 4995, condition: '' }, db: db2 });
   check('…but a blank condition before 0020 is ignored (edits still save, no 42703)', r2.res.statusCode === 200 && db2.st.writes.length === 1 && !/condition/.test(db2.st.writes[0].t));

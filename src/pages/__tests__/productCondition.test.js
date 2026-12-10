@@ -49,15 +49,18 @@ describe('helper', () => {
     expect(conditionLabel('Reco')).toBe('Reconditioned');
     expect(conditionLabel(null)).toBe('');
   });
-  test('picking a product with a condition fills the line', () => {
-    expect(conditionForPickedProduct({ condition: 'AT' }, '')).toBe('AT');
-    expect(conditionForPickedProduct({ condition: 'AT' }, 'CS')).toBe('AT');
+  test('picking a product with a condition fills the line (and marks it pre-filled)', () => {
+    expect(conditionForPickedProduct({ condition: 'AT' }, '')).toEqual({ condition: 'AT', prefilled: true });
+    expect(conditionForPickedProduct({ condition: 'AT' }, 'CS', false)).toEqual({ condition: 'AT', prefilled: true });
   });
-  test('a product with no (or an unknown) condition leaves the line as it was', () => {
-    expect(conditionForPickedProduct({ condition: null }, '')).toBe('');
-    expect(conditionForPickedProduct({}, 'Reco')).toBe('Reco');
-    expect(conditionForPickedProduct({ condition: 'Excellent' }, '')).toBe('');
-    expect(conditionForPickedProduct(null, '')).toBe('');
+  test('a product with no (or an unknown) condition leaves a hand-picked/blank line as it was', () => {
+    expect(conditionForPickedProduct({ condition: null }, '')).toEqual({ condition: '', prefilled: false });
+    expect(conditionForPickedProduct({}, 'Reco', false)).toEqual({ condition: 'Reco', prefilled: false });
+    expect(conditionForPickedProduct({ condition: 'Excellent' }, '')).toEqual({ condition: '', prefilled: false });
+    expect(conditionForPickedProduct(null, '')).toEqual({ condition: '', prefilled: false });
+  });
+  test('review I2: a pre-filled condition is cleared when re-picking a product with none', () => {
+    expect(conditionForPickedProduct({ condition: null }, 'CS', true)).toEqual({ condition: '', prefilled: false });
   });
   test('filter: all / a code / missing', () => {
     expect(matchesConditionFilter({ condition: 'CS' }, '')).toBe(true);
@@ -95,6 +98,20 @@ describe('Products page', () => {
     fireEvent.change(filter, { target: { value: 'New' } });
     await waitFor(() => expect(screen.getByText('MK-BENCH')).toBeInTheDocument());
     expect(screen.queryByText('TG-RUN')).not.toBeInTheDocument();
+  });
+
+  test('review I1: before database update 0020 (no condition key) column, filter and URL filter are ignored', async () => {
+    global.fetch = jest.fn(async (url) => {
+      const u = String(url);
+      const body = u.includes('/api/products') ? PRODUCTS.map(({ condition, ...p }) => p) : [];
+      const ok = !u.includes('/api/website-stock');
+      return { ok, status: ok ? 200 : 403, json: async () => body, text: async () => JSON.stringify(body) };
+    });
+    renderAt('/products?condition=CS');
+    await screen.findByText('MK-BENCH');
+    expect(screen.queryByRole('columnheader', { name: 'Condition' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Condition filter')).not.toBeInTheDocument();
+    expect(screen.getByText('TG-RUN')).toBeInTheDocument();
   });
 
   test('the filter is read from the URL (?condition=)', async () => {
@@ -143,6 +160,23 @@ describe('Create workorder', () => {
     await waitFor(() => expect(lineCondition().value).toBe('New'));
     fireEvent.change(lineCondition(), { target: { value: 'Reco' } });
     expect(lineCondition().value).toBe('Reco');
+  });
+
+  test('review I2: re-picking a product with no condition clears the pre-filled one', async () => {
+    renderPage();
+    await pick('LIF-95T');
+    await waitFor(() => expect(lineCondition().value).toBe('CS'));
+    await pick('TG-RUN');
+    await waitFor(() => expect(lineCondition().value).toBe(''));
+  });
+
+  test('a condition chosen by hand survives re-picking a product with none', async () => {
+    renderPage();
+    await screen.findAllByPlaceholderText('Search product...');
+    fireEvent.change(lineCondition(), { target: { value: 'AT' } });
+    await pick('TG-RUN');
+    await waitFor(() => expect(screen.getAllByPlaceholderText('Search product...')[0].value).toMatch(/TG-RUN/));
+    expect(lineCondition().value).toBe('AT');
   });
 
   test('a product with no condition leaves the line blank, as today', async () => {
