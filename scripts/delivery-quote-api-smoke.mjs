@@ -102,6 +102,9 @@ console.log('\ncategories + zones');
   check('suburb search "altona" → 3025 VIC Melbourne Metro', s.res.body.matches.length === 1 && s.res.body.matches[0].postcode === '3025' && s.res.body.matches[0].zone_name === 'Melbourne Metro', JSON.stringify(s.res.body));
   const p = await call('GET', SALES, { query: { resource: 'zones', q: '2000' } });
   check('postcode search "2000" → Sydney Metro', p.res.body.matches[0]?.zone_name === 'Sydney Metro');
+  const mixed = await call('GET', SALES, { query: { resource: 'zones', q: 'st 3' } });
+  const mixedSql = mixed.db.st.sql.find((q) => /dq:search/.test(q));
+  check('review m6: digits inside a suburb search are not used as a postcode prefix', mixedSql && /\$3::text IS NOT NULL/.test(mixedSql));
   const short = await call('GET', SALES, { query: { resource: 'zones', q: 'a' } });
   check('a 1-letter search returns nothing (no full-table scan)', short.res.statusCode === 200 && short.res.body.matches.length === 0 && !short.db.st.sql.some((q) => /dq:search/.test(q)));
 }

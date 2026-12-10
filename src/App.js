@@ -159,7 +159,7 @@ function App() {
         <Route path="delivery_operations/to-be-booked" element={<ToBeBookedDeliveriesPage />} />
         <Route path="delivery_operations/schedule" element={<DeliverySchedulePage />} />
         <Route path="delivery_operations/temp-run" element={<TempDeliveryRunPage />} />
-          <Route path="delivery_operations/quote" element={<DeliveryQuotePage />} />
+        <Route path="delivery_operations/quote" element={<DeliveryQuotePage />} />
         <Route path="delivery_operations/completed-deliveries" element={<CompletedDeliveriesPage />} />
 
         <Route path="delivery_operations/current-collections" element={<CurrentCollectionsPage />} />

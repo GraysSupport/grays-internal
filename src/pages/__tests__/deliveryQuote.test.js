@@ -95,6 +95,42 @@ test('other item by size category + installation are sent', async () => {
   expect(body.items).toEqual([expect.objectContaining({ category: 'benches', qty: 2 })]);
 });
 
+test('review I1: a suburb search with one match is picked straight away', async () => {
+  renderPage();
+  fireEvent.change(await screen.findByLabelText('Postcode or suburb'), { target: { value: 'altona north' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Find' }));
+  expect(await screen.findByTestId('dq-picked')).toHaveTextContent('3025 VIC — Melbourne Metro');
+});
+
+test('review I2: a failed place search shows the server error, not the hint', async () => {
+  const ok = global.fetch.getMockImplementation();
+  global.fetch.mockImplementation(async (url, opts) => (String(url).includes('resource=zones')
+    ? { ok: false, status: 409, json: async () => ({ error: 'The delivery calculator needs database update 0021, which has not been applied yet' }) }
+    : ok(url, opts)));
+  renderPage();
+  fireEvent.change(await screen.findByLabelText('Postcode or suburb'), { target: { value: '3025' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Find' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('database update 0021');
+  expect(screen.queryByText(/Search by a 4-digit postcode/)).not.toBeInTheDocument();
+});
+
+test('a blank or 0 quantity disables Get quote; typing a new place clears the old pick', async () => {
+  renderPage();
+  fireEvent.change(await screen.findByLabelText('Postcode or suburb'), { target: { value: '3025' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Find' }));
+  await screen.findByTestId('dq-picked');
+  fireEvent.change(screen.getByLabelText('…or an other item by size'), { target: { value: 'benches' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add item' }));
+  expect(screen.getByRole('button', { name: 'Get quote' })).toBeEnabled();
+  fireEvent.change(screen.getByLabelText('Quantity for Other item — Benches'), { target: { value: '0' } });
+  expect(screen.getByRole('button', { name: 'Get quote' })).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Quantity for Other item — Benches'), { target: { value: '2' } });
+  expect(screen.getByRole('button', { name: 'Get quote' })).toBeEnabled();
+  fireEvent.change(screen.getByLabelText('Postcode or suburb'), { target: { value: '2000' } });
+  expect(screen.queryByTestId('dq-picked')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Get quote' })).toBeDisabled();
+});
+
 test('Get quote stays disabled until a place and an item are chosen', async () => {
   renderPage();
   expect(await screen.findByRole('button', { name: 'Get quote' })).toBeDisabled();

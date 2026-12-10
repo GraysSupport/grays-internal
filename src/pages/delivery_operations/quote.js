@@ -5,12 +5,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import DeliveryTabs from '../../components/DeliveryTabs';
-import { authHeaders, getRoles, hasAnyRole } from '../../utils/auth';
+import { authHeaders, getRoles, hasAnyRole, DELIVERY_QUOTE_ROLES } from '../../utils/auth';
 import { endExpiredSession } from '../../utils/session';
 import { currentUserIsWorkshop } from '../../utils/workshopAccess';
 
 const BRAND_RED = '#B50B1D';
-export const QUOTE_ROLES = ['superadmin', 'admin', 'staff', 'sales', 'logistics'];
 const MODE_LABEL = { fixed: 'Fixed price', guide: 'Guide price — logistics to confirm', quote: 'Quote on request' };
 
 export function formatAud(n) {
@@ -24,7 +23,7 @@ const newLine = (extra) => ({ id: nextId++, qty: 1, ...extra });
 
 export default function DeliveryQuotePage() {
   const navigate = useNavigate();
-  const allowed = useMemo(() => hasAnyRole(getRoles(), QUOTE_ROLES) && !currentUserIsWorkshop(), []);
+  const allowed = useMemo(() => hasAnyRole(getRoles(), DELIVERY_QUOTE_ROLES) && !currentUserIsWorkshop(), []);
   const [status, setStatus] = useState('loading'); // loading | ready | forbidden | error
   const [error, setError] = useState('');
   const [categories, setCategories] = useState([]);
@@ -39,6 +38,7 @@ export default function DeliveryQuotePage() {
   const [result, setResult] = useState(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [searched, setSearched] = useState(false);
 
   const handleStatus = useCallback((res) => {
     if (res.status === 401) { endExpiredSession(navigate); return true; }
@@ -74,14 +74,22 @@ export default function DeliveryQuotePage() {
     e?.preventDefault();
     const q = place.trim();
     if (!q) return;
-    const res = await fetch(`/api/delivery-quote?resource=zones&q=${encodeURIComponent(q)}`, { headers: authHeaders() });
-    if (handleStatus(res)) return;
-    const data = await res.json().catch(() => ({}));
-    const list = Array.isArray(data.matches) ? data.matches : [];
-    setMatches(list);
-    if (/^\d{4}$/.test(q) && list.length <= 1) setPicked(list[0] ? { postcode: list[0].postcode, state: list[0].state, zone_name: list[0].zone_name } : { postcode: q, state: null, zone_name: null });
-    else setPicked(null);
-    setResult(null);
+    setError(''); setResult(null); setPicked(null); setMatches([]); setSearched(false);
+    try {
+      const res = await fetch(`/api/delivery-quote?resource=zones&q=${encodeURIComponent(q)}`, { headers: authHeaders() });
+      if (handleStatus(res)) return;
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error || 'Could not search places');
+      const list = Array.isArray(data.matches) ? data.matches : [];
+      setMatches(list);
+      setSearched(true);
+      // One match (postcode or suburb) is picked straight away; an unknown postcode is still quotable
+      // (quote on request).
+      if (list.length === 1) setPicked({ postcode: list[0].postcode, state: list[0].state, zone_name: list[0].zone_name });
+      else if (!list.length && /^\d{4}$/.test(q)) setPicked({ postcode: q, state: null, zone_name: null });
+    } catch (err) {
+      setError(err.message);
+    }
   };
 
   const productMatches = useMemo(() => {
@@ -90,7 +98,7 @@ export default function DeliveryQuotePage() {
     return products.filter((p) => words.every((w) => `${p.sku} ${p.name} ${p.brand || ''}`.toLowerCase().includes(w))).slice(0, 8);
   }, [productSearch, products]);
 
-  const addProduct = (p) => { setLines((l) => [...l, newLine({ sku: p.sku, label: `${p.sku} — ${p.name}` })]); setProductSearch(''); setResult(null); };
+  const addProduct = (p) => { setLines((l) => [...l, newLine({ sku: p.sku, label: `${p.sku} — ${p.name}` })]); setProductSearch(''); setResult(null); setError(''); };
   const addOther = () => {
     const c = categories.find((x) => x.key === otherCategory);
     if (!c) return;
@@ -98,11 +106,13 @@ export default function DeliveryQuotePage() {
     setOtherCategory('');
     setResult(null);
   };
-  const setQty = (id, qty) => { setLines((l) => l.map((x) => (x.id === id ? { ...x, qty } : x))); setResult(null); };
-  const remove = (id) => { setLines((l) => l.filter((x) => x.id !== id)); setResult(null); };
+  const setQty = (id, qty) => { setLines((l) => l.map((x) => (x.id === id ? { ...x, qty } : x))); setResult(null); setError(''); };
+  const remove = (id) => { setLines((l) => l.filter((x) => x.id !== id)); setResult(null); setError(''); };
+  const qtyOk = (v) => /^\d+$/.test(String(v)) && Number(v) >= 1 && Number(v) <= 200;
+  const linesOk = lines.length > 0 && lines.every((l) => qtyOk(l.qty));
 
   const getQuote = async () => {
-    if (!picked || !lines.length) return;
+    if (!picked || !linesOk) return;
     setBusy(true); setError(''); setCopied(false);
     try {
       const res = await fetch('/api/delivery-quote?resource=quote', {
@@ -160,10 +170,10 @@ export default function DeliveryQuotePage() {
               <h2 className="mb-2 font-semibold">1. Where to</h2>
               <form onSubmit={findPlace} className="flex flex-wrap gap-2">
                 <label htmlFor="dq-place" className="sr-only">Postcode or suburb</label>
-                <input id="dq-place" value={place} onChange={(e) => setPlace(e.target.value)} placeholder="Postcode or suburb" className="min-w-0 flex-1 rounded border p-2" />
+                <input id="dq-place" value={place} onChange={(e) => { setPlace(e.target.value); setPicked(null); setResult(null); setMatches([]); setSearched(false); }} placeholder="Postcode or suburb" className="min-w-0 flex-1 rounded border p-2" />
                 <button type="submit" className="rounded border px-4 py-2 text-sm font-medium hover:bg-gray-50">Find</button>
               </form>
-              {matches.length > 1 && !picked && (
+              {matches.length > 0 && !picked && (
                 <ul aria-label="Matching places" className="mt-2 max-h-48 divide-y overflow-y-auto rounded border">
                   {matches.map((m) => (
                     <li key={`${m.postcode}-${m.state}`}>
@@ -175,7 +185,7 @@ export default function DeliveryQuotePage() {
                   ))}
                 </ul>
               )}
-              {matches.length === 0 && place && picked === null && <p className="mt-2 text-sm text-gray-700">Search by a 4-digit postcode or at least 3 letters of a suburb.</p>}
+              {searched && matches.length === 0 && picked === null && <p className="mt-2 text-sm text-gray-700">Search by a 4-digit postcode or at least 3 letters of a suburb.</p>}
               {picked && (
                 <p className="mt-2 text-sm" data-testid="dq-picked">
                   Delivering to <span className="font-semibold">{picked.postcode}{picked.state ? ` ${picked.state}` : ''}</span>
@@ -200,7 +210,7 @@ export default function DeliveryQuotePage() {
                   <label htmlFor="dq-other" className="text-sm font-medium">…or an other item by size</label>
                   <select id="dq-other" value={otherCategory} onChange={(e) => setOtherCategory(e.target.value)} className="mt-1 w-full rounded border p-2">
                     <option value="">Pick a category</option>
-                    {categories.map((c) => <option key={c.key} value={c.key}>{c.label} (×{c.factor.toFixed(2)})</option>)}
+                    {categories.map((c) => <option key={c.key} value={c.key}>{c.label} (×{Number(c.factor ?? 0).toFixed(2)})</option>)}
                   </select>
                 </div>
                 <button type="button" onClick={addOther} disabled={!otherCategory} className="rounded border px-4 py-2 text-sm font-medium hover:bg-gray-50 disabled:opacity-50">Add item</button>
@@ -213,6 +223,7 @@ export default function DeliveryQuotePage() {
                       <label className="flex items-center gap-1">Qty
                         <input type="number" min="1" max="200" value={l.qty} onChange={(e) => setQty(l.id, e.target.value)} aria-label={`Quantity for ${l.label}`} className="w-16 rounded border p-1" />
                       </label>
+                      {!qtyOk(l.qty) && <span className="text-xs text-red-800">1–200</span>}
                       <button type="button" onClick={() => remove(l.id)} className="text-sm underline" aria-label={`Remove ${l.label}`}>Remove</button>
                     </li>
                   ))}
@@ -225,7 +236,7 @@ export default function DeliveryQuotePage() {
             </section>
 
             <div>
-              <button type="button" onClick={getQuote} disabled={!picked || !lines.length || busy}
+              <button type="button" onClick={getQuote} disabled={!picked || !linesOk || busy}
                 className="rounded-lg px-5 py-2 font-medium text-white disabled:opacity-50" style={{ backgroundColor: BRAND_RED }}>
                 {busy ? 'Pricing…' : 'Get quote'}
               </button>

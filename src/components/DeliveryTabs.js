@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router-dom';
-import { getRoles, hasAnyRole } from '../utils/auth';
+import { getRoles, hasAnyRole, DELIVERY_QUOTE_ROLES } from '../utils/auth';
 // G8: who may plan a temporary delivery run — shared with the page; the server is the real authority.
 import { TEMP_RUN_ROLES } from '../utils/tempRun';
 import { currentUserIsWorkshop } from '../utils/workshopAccess';
@@ -12,7 +12,7 @@ export default function DeliveryTabs({ className = '' }) {
   const isWorkshop = currentUserIsWorkshop();
   const canPlanRun = hasAnyRole(getRoles(), TEMP_RUN_ROLES) && !isWorkshop;
   // P37b: the delivery quote calculator (same roles as the server: lib/handlers/deliveryQuote.js).
-  const canQuote = hasAnyRole(getRoles(), ['superadmin', 'admin', 'staff', 'sales', 'logistics']) && !isWorkshop;
+  const canQuote = hasAnyRole(getRoles(), DELIVERY_QUOTE_ROLES) && !isWorkshop;
 
   // Normalize trailing slash (so "/delivery_operations/" matches "/delivery_operations")
   const path = pathname.replace(/\/+$/, '') || '/';
