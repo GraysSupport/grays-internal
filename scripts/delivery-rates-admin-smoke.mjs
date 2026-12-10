@@ -21,7 +21,7 @@ function check(name, cond, detail) {
 const bearer = (id, roles) => `Bearer ${jwt.sign({ id, email: `${id}@x`, roles }, process.env.JWT_SECRET)}`;
 const GS = ['GS', ['superadmin']];
 
-function makeDb({ missing = false } = {}) {
+function makeDb({ missing = false, liveId = null } = {}) {
   const st = {
     sql: [], tx: [], released: false,
     versions: [{ id: 1, label: 'v1', status: 'active', tiers: { 2: 0.6, 3: 0.3, 4: 0.3, max_items: 4 }, notes: 'v1', jobs_used: 481, fitted_from: '2025-09-02', fitted_to: '2026-12-10', approved_by: null, approved_at: '2026-12-11' }],
@@ -45,7 +45,7 @@ function makeDb({ missing = false } = {}) {
       if (/dr:versions/.test(t)) return rows(st.versions.map((v) => ({ ...v })));
       if (/dr:zone-rates/.test(t)) return rows(st.zoneRates.filter((z) => params[0].includes(z.rate_version_id)).map((z) => ({ ...z, name: z.zone_key })));
       if (/dr:factors/.test(t)) return rows(st.factors.filter((f) => params[0].includes(f.rate_version_id)).map((f) => ({ ...f, label: f.category_key })));
-      if (/dr:lock-active/.test(t)) return rows(st.versions.filter((v) => v.status === 'active'));
+      if (/dr:lock-active/.test(t)) return rows(liveId ? [{ id: liveId, approved_at: 'x' }] : st.versions.filter((v) => v.status === 'active'));
       if (/dr:new-version/.test(t)) {
         if (st.versions.some((v) => v.label === params[0])) fail('23505', 'duplicate key value violates unique constraint "delivery_rate_version_label_key"');
         const id = Math.max(...st.versions.map((v) => v.id)) + 1;
@@ -140,6 +140,15 @@ for (const [label, body] of [
   check(`draft refused: ${label} → 400, nothing written`, res.statusCode === 400 && !db.st.versions.some((v) => v.status === 'draft') && db.st.tx.at(-1) !== 'COMMIT', `${res.statusCode} ${JSON.stringify(res.body)}`);
 }
 check('validateDraftEdits is exported and pure', typeof validateDraftEdits === 'function');
+{
+  const db = makeDb({ liveId: 7 });
+  const { res } = await call('POST', GS, { db, body: { action: 'draft', zones: [{ key: 'melbourne-metro', base_price: 329 }] } });
+  check('review I1: live version changed between read and save → 409, rolled back, nothing copied', res.statusCode === 409 && db.st.tx.at(-1) === 'ROLLBACK' && !db.st.versions.some((v) => v.status === 'draft'));
+  const dec = await call('POST', GS, { body: { action: 'draft', zones: [{ key: 'melbourne-metro', base_price: 329.5 }] } });
+  check('prices are whole dollars ($329.50 refused)', dec.res.statusCode === 400);
+  const f3 = await call('POST', GS, { body: { action: 'draft', factors: [{ key: 'benches', factor: 0.755 }] } });
+  check('factors have at most 2 decimals (0.755 refused)', f3.res.statusCode === 400);
+}
 
 console.log('\napprove / discard');
 {
@@ -153,6 +162,13 @@ console.log('\napprove / discard');
   check('approving a non-draft → 409, rolled back', again.res.statusCode === 409 && db.st.tx.at(-1) === 'ROLLBACK');
   const v1 = await call('POST', GS, { db, body: { action: 'approve', id: 1 } });
   check('re-activating a retired version is refused (409) — make a new draft instead', v1.res.statusCode === 409);
+  const db2 = makeDb();
+  await call('POST', GS, { db: db2, body: { action: 'draft', zones: [{ key: 'melbourne-metro', mode: 'fixed', base_price: 329 }] } });
+  const stale = db2.st.versions.find((v) => v.status === 'draft');
+  stale.created_at = '2026-12-10T00:00:00Z';
+  db2.st.versions.find((v) => v.label === 'v1').approved_at = '2026-12-11T00:00:00Z';
+  const old = await call('POST', GS, { db: db2, body: { action: 'approve', id: stale.id } });
+  check('review I2: a draft made before the live version was approved → 409, live unchanged', old.res.statusCode === 409 && db2.st.versions.find((v) => v.label === 'v1').status === 'active' && stale.status === 'draft');
   const missing = await call('POST', GS, { db, body: { action: 'approve', id: 999 } });
   check('approving an unknown id → 404', missing.res.statusCode === 404);
 }
@@ -179,6 +195,8 @@ console.log('\nwiring');
   check('rates admin writes only delivery_rate_version / delivery_zone_rate / delivery_category_factor', sqlTargets.length > 0 && sqlTargets.every((t) => ['delivery_rate_version', 'delivery_zone_rate', 'delivery_category_factor'].includes(t)), sqlTargets.join(','));
   const h = readFileSync(new URL('../lib/handlers/deliveryQuote.js', import.meta.url), 'utf8');
   check("'rates' is superadmin-only in the handler", /requireRoles\(req, \['superadmin'\]\)/.test(h));
+  const sched = readFileSync(new URL('../src/pages/delivery_operations/schedule.js', import.meta.url), 'utf8');
+  check('review I3: the Schedule install-cost label stops row navigation (clicking it never opens the workorder)', /<label[^>]*\{\.\.\.stopRowNav\}>\s*Install cost \(ours\)/.test(sched));
   for (const f of ['to-be-booked.js', 'schedule.js']) {
     const page = readFileSync(new URL(`../src/pages/delivery_operations/${f}`, import.meta.url), 'utf8');
     check(`${f}: labelled "Install cost (ours)" bound to installation_cost for Standard + Installation (D9)`,

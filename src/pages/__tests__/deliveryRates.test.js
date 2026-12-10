@@ -68,6 +68,17 @@ test('editing saves a DRAFT with only the changed values; live prices are untouc
   expect(await screen.findByRole('region', { name: 'Draft v2' })).toBeInTheDocument();
 });
 
+test('tiers can be edited in a draft (only sent when changed)', async () => {
+  renderPage();
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit as a new draft' }));
+  fireEvent.change(screen.getByLabelText('Tier item 2'), { target: { value: '0.5' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save as draft' }));
+  await screen.findByRole('status');
+  const body = JSON.parse(calls.find((c) => c.opts.method === 'POST').opts.body);
+  expect(body.tiers).toEqual({ 2: 0.5, 3: 0.3, 4: 0.3, max_items: 4 });
+  expect(body.zones).toEqual([]);
+});
+
 test('approving a draft asks first, then makes it live', async () => {
   versions = [V2, V1];
   renderPage();

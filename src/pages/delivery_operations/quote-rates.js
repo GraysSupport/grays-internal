@@ -13,7 +13,7 @@ const BRAND_RED = '#B50B1D';
 const MODES = ['fixed', 'guide', 'quote'];
 const pct = (s) => `${Math.round(Number(s) * 100)}%`;
 
-function VersionTables({ version, edit, onZone, onFactor, base }) {
+function VersionTables({ version, edit, onZone, onFactor, onTier, base }) {
   const baseZone = new Map((base?.zones || []).map((z) => [z.key, z]));
   const baseFactor = new Map((base?.factors || []).map((f) => [f.key, f]));
   const changed = (a, b) => (base ? String(a ?? '') !== String(b ?? '') : false);
@@ -67,10 +67,23 @@ function VersionTables({ version, edit, onZone, onFactor, base }) {
             </tbody>
           </table>
         </div>
-        <p className="text-sm text-gray-700">
-          Items: biggest 100%{Object.keys(version.tiers || {}).filter((k) => k !== 'max_items').sort().map((k) => `, item ${k} ${pct(version.tiers[k])}`).join('')}.
-          {' '}{(version.tiers?.max_items ?? 4) + 1}+ items: quote on request.
-        </p>
+        {edit ? (
+          <fieldset className="text-sm">
+            <legend className="font-medium">Share of each extra item (biggest item 100%)</legend>
+            <div className="mt-1 flex flex-wrap gap-3">
+              {Object.keys(version.tiers || {}).filter((k) => k !== 'max_items').sort((a, b) => Number(a) - Number(b)).map((k) => (
+                <label key={k} className="flex items-center gap-1">Item {k}
+                  <input aria-label={`Tier item ${k}`} type="number" min="0" max="1" step="0.05" value={version.tiers[k]} onChange={(e) => onTier(k, e.target.value)} className="w-20 rounded border p-1 text-right" />
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        ) : (
+          <p className="text-sm text-gray-700">
+            Items: biggest 100%{Object.keys(version.tiers || {}).filter((k) => k !== 'max_items').sort((a, b) => Number(a) - Number(b)).map((k) => `, item ${k} ${pct(version.tiers[k])}`).join('')}.
+            {' '}{(version.tiers?.max_items ?? 4) + 1}+ items: quote on request.
+          </p>
+        )}
       </div>
     </div>
   );
@@ -122,7 +135,9 @@ export default function DeliveryRatesPage() {
       return a && (a.mode !== z.mode || String(a.base_price ?? '') !== String(z.base_price ?? '') || String(a.guide_figure ?? '') !== String(z.guide_figure ?? ''));
     }).map((z) => ({ key: z.key, mode: z.mode, base_price: z.base_price === '' ? null : z.base_price, guide_figure: z.guide_figure === '' ? null : z.guide_figure }));
     const factors = editing.factors.filter((f) => String(active.factors.find((x) => x.key === f.key)?.factor) !== String(f.factor)).map((f) => ({ key: f.key, factor: f.factor }));
-    post({ action: 'draft', notes, zones, factors }, (d) => { setEditing(null); setNotes(''); return `Saved as draft ${d.label}. Live prices have not changed — approve it below to make it active.`; });
+    const tiersChanged = JSON.stringify(Object.entries(editing.tiers).map(([k, v]) => [k, Number(v)]).sort()) !== JSON.stringify(Object.entries(active.tiers).map(([k, v]) => [k, Number(v)]).sort());
+    const tiers = tiersChanged ? Object.fromEntries(Object.entries(editing.tiers).map(([k, v]) => [k, Number(v)])) : undefined;
+    post({ action: 'draft', notes, zones, factors, ...(tiers ? { tiers } : {}) }, (d) => { setEditing(null); setNotes(''); return `Saved as draft ${d.label}. Live prices have not changed — approve it below to make it active.`; });
   };
   const approve = (v) => {
     if (!window.confirm(`Make ${v.label} the live delivery rates? Every new quote will use it straight away.`)) return;
@@ -135,6 +150,7 @@ export default function DeliveryRatesPage() {
 
   const onZone = (key, field, value) => setEditing((e) => ({ ...e, zones: e.zones.map((z) => (z.key === key ? { ...z, [field]: value } : z)) }));
   const onFactor = (key, value) => setEditing((e) => ({ ...e, factors: e.factors.map((f) => (f.key === key ? { ...f, factor: value } : f)) }));
+  const onTier = (k, value) => setEditing((e) => ({ ...e, tiers: { ...e.tiers, [k]: value } }));
 
   return (
     <div className="flex min-h-screen flex-col bg-gray-50 text-gray-900">
@@ -157,7 +173,7 @@ export default function DeliveryRatesPage() {
             </div>
             {editing ? (
               <>
-                <VersionTables version={editing} edit onZone={onZone} onFactor={onFactor} base={active} />
+                <VersionTables version={editing} edit onZone={onZone} onFactor={onFactor} onTier={onTier} base={active} />
                 <label className="mt-3 block text-sm font-medium" htmlFor="dr-notes">Why (note for the approver)</label>
                 <input id="dr-notes" value={notes} onChange={(e) => setNotes(e.target.value)} className="mt-1 w-full rounded border p-2" />
                 <div className="mt-3 flex gap-2">

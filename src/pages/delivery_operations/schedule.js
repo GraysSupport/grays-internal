@@ -917,7 +917,7 @@ function DeliverySchedulePage() {
                             <MoneyCell row={row} field="delivery_quoted" />
                             {/* P37c (D9): our installation cost, recorded for Standard + Installation jobs. */}
                             {row.delivery_type === 'Standard + Installation' && (
-                              <label className="mt-1 flex flex-col text-[11px] font-medium text-gray-700">
+                              <label className="mt-1 flex flex-col text-[11px] font-medium text-gray-700" {...stopRowNav}>
                                 Install cost (ours)
                                 <MoneyCell row={row} field="installation_cost" />
                               </label>
