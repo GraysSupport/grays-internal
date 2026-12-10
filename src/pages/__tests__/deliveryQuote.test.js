@@ -121,6 +121,49 @@ test('postcode dropdown shows suburbs with their zone; product dropdown like cre
   expect(navigator.clipboard.writeText.mock.calls[0][0]).toMatch(/from first payment/);
 });
 
+test('review I1: keyboard — arrows + Enter pick a place and add a product; Escape closes', async () => {
+  renderPage();
+  const input = await typePlace('3025');
+  await screen.findByRole('listbox', { name: 'Matching places' });
+  fireEvent.keyDown(input, { key: 'ArrowDown' });
+  fireEvent.keyDown(input, { key: 'ArrowDown' });
+  expect(input).toHaveAttribute('aria-activedescendant', 'dq-place-opt-1');
+  expect(screen.getByRole('option', { name: /Altona Gate/ })).toHaveAttribute('aria-selected', 'true');
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(await screen.findByTestId('dq-picked')).toHaveTextContent('Altona Gate 3025 VIC');
+
+  const product = screen.getByLabelText('Add a product');
+  fireEvent.focus(product);
+  await screen.findByRole('listbox', { name: 'Matching products' });
+  fireEvent.keyDown(product, { key: 'Escape' });
+  expect(screen.queryByRole('listbox', { name: 'Matching products' })).not.toBeInTheDocument();
+  fireEvent.change(product, { target: { value: 'run' } });
+  fireEvent.keyDown(product, { key: 'ArrowDown' });
+  fireEvent.keyDown(product, { key: 'Enter' });
+  expect(within(screen.getByRole('list', { name: 'Items to deliver' })).getByText('TG-RUN — Run Excite')).toBeInTheDocument();
+});
+
+test('a slow answer for an old search never replaces the answer for the newer one', async () => {
+  const pending = [];
+  global.fetch.mockImplementation(async (url) => {
+    const u = String(url);
+    const json = (body) => ({ ok: true, status: 200, json: async () => body });
+    if (u.includes('resource=categories')) return json({ categories: CATEGORIES });
+    if (u.includes('resource=zones')) return new Promise((resolve) => pending.push({ u, resolve }));
+    return json(PRODUCTS);
+  });
+  renderPage();
+  const input = await typePlace('3025');
+  await waitFor(() => expect(pending).toHaveLength(1));
+  fireEvent.change(input, { target: { value: '2000' } });
+  await waitFor(() => expect(pending).toHaveLength(2));
+  pending[1].resolve({ ok: true, status: 200, json: async () => ({ matches: [{ postcode: '2000', state: 'NSW', zone_name: 'Sydney Metro', mode: 'fixed', localities: 'Sydney' }] }) });
+  expect(await screen.findByRole('option', { name: /Sydney NSW 2000/ })).toBeInTheDocument();
+  pending[0].resolve({ ok: true, status: 200, json: async () => ({ matches: [MELB] }) });
+  await new Promise((r) => setTimeout(r, 50));
+  expect(screen.queryByRole('option', { name: /Altona/ })).not.toBeInTheDocument();
+});
+
 test('typing a suburb name suggests only the matching suburbs', async () => {
   renderPage();
   await typePlace('altona nor');

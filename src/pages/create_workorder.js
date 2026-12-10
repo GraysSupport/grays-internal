@@ -5,7 +5,7 @@ import BackButton from '../components/backbutton';
 import HomeButton from '../components/homebutton';
 import CreateCustomerModal from '../components/CreateCustomerModal';
 import { blockWorkshop } from '../components/WorkshopBlocked';
-import usePlaceSearch, { suburbOptions } from '../hooks/usePlaceSearch'; // owner, 11 Dec 2026: postcode → suburb + state
+import usePlaceSearch, { suburbOptions, useListKeyboard } from '../hooks/usePlaceSearch'; // owner, 11 Dec 2026: postcode → suburb + state
 
 const DELIVERY_STATES = ['VIC', 'NSW', 'ACT', 'TAS', 'QLD', 'WA', 'SA', 'NT'];
 const LEAD_OPTIONS = ['1 Week', '2 Weeks', '3 Weeks', '4 Weeks', '5 Weeks'];
@@ -56,6 +56,12 @@ function CreateWorkorderPage() {
   const [postcodeOpen, setPostcodeOpen] = useState(false);
   const postcodeSearch = usePlaceSearch(postcode);
   const postcodeOptions = useMemo(() => suburbOptions(postcodeSearch.matches, postcodeSearch.query), [postcodeSearch]);
+  const pickSuburb = (o) => {
+    setForm((f) => ({ ...f, delivery_suburb: o.suburb, delivery_state: o.state }));
+    setPostcode(o.postcode);
+    setPostcodeOpen(false);
+  };
+  const postcodeKeys = useListKeyboard(postcodeOpen ? postcodeOptions.length : 0, (i) => pickSuburb(postcodeOptions[i]), () => setPostcodeOpen(false));
   const [users, setUsers] = useState([]);
   const [technicians, setTechnicians] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -401,6 +407,9 @@ function CreateWorkorderPage() {
                     role="combobox"
                     aria-expanded={postcodeOpen && postcodeOptions.length > 0}
                     aria-controls="wo-postcode-options"
+                    aria-autocomplete="list"
+                    aria-activedescendant={postcodeOpen && postcodeKeys.active >= 0 ? `wo-postcode-opt-${postcodeKeys.active}` : undefined}
+                    onKeyDown={postcodeKeys.onKeyDown}
                     aria-label="Delivery Postcode"
                     autoComplete="off"
                     placeholder="Delivery Postcode (fills suburb + state)"
@@ -412,17 +421,14 @@ function CreateWorkorderPage() {
                   />
                   {postcodeOpen && postcodeOptions.length > 0 && (
                     <ul id="wo-postcode-options" role="listbox" aria-label="Suburbs for this postcode" className="dropdown-portal absolute z-10 mt-1 max-h-48 w-full overflow-y-auto rounded border bg-white shadow">
-                      {postcodeOptions.map((o) => (
+                      {postcodeOptions.map((o, i) => (
                         <li
                           key={o.key}
+                          id={`wo-postcode-opt-${i}`}
                           role="option"
-                          aria-selected={form.delivery_suburb === o.suburb && form.delivery_state === o.state}
-                          className="cursor-pointer px-2 py-1 text-sm hover:bg-gray-100"
-                          onMouseDown={() => {
-                            setForm((f) => ({ ...f, delivery_suburb: o.suburb, delivery_state: o.state }));
-                            setPostcode(o.postcode);
-                            setPostcodeOpen(false);
-                          }}
+                          aria-selected={i === postcodeKeys.active}
+                          className={`cursor-pointer px-2 py-1 text-sm hover:bg-gray-100 ${i === postcodeKeys.active ? 'bg-gray-100' : ''}`}
+                          onMouseDown={() => pickSuburb(o)}
                         >
                           {o.suburb} {o.state} {o.postcode}
                         </li>

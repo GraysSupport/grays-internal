@@ -47,6 +47,18 @@ test('postcode → pick a suburb → Delivery Suburb and Delivery State are fill
   expect(screen.queryByRole('listbox', { name: 'Suburbs for this postcode' })).not.toBeInTheDocument();
 });
 
+test('keyboard: ArrowDown + Enter picks a suburb and fills suburb + state', async () => {
+  renderPage();
+  const pc = await screen.findByLabelText('Delivery Postcode');
+  fireEvent.focus(pc);
+  fireEvent.change(pc, { target: { value: '2540' } });
+  await screen.findByRole('listbox', { name: 'Suburbs for this postcode' });
+  fireEvent.keyDown(pc, { key: 'ArrowDown' });
+  fireEvent.keyDown(pc, { key: 'Enter' });
+  expect(screen.getByPlaceholderText('Delivery Suburb').value).toBe('Bamarang');
+  expect(stateSelect().value).toBe('NSW');
+});
+
 test('only digits are kept, at most 4; nothing is searched under 3 digits', async () => {
   renderPage();
   const pc = await screen.findByLabelText('Delivery Postcode');

@@ -41,7 +41,8 @@ export default function usePlaceSearch(query, { delay = 250 } = {}) {
     const q = String(query || '').trim();
     if (!isSearchable(q)) { setState({ matches: [], status: 'idle', query: q }); return undefined; }
     let gone = false;
-    setState((s) => ({ ...s, status: 'loading' }));
+    // Review m1: drop the previous suggestions at once, so a new postcode never shows the old list.
+    setState({ matches: [], status: 'loading', query: q });
     const t = setTimeout(async () => {
       try {
         const res = await fetch(`/api/delivery-quote?resource=zones&q=${encodeURIComponent(q)}`, { headers: authHeaders() });
@@ -56,4 +57,23 @@ export default function usePlaceSearch(query, { delay = 250 } = {}) {
     return () => { gone = true; clearTimeout(t); };
   }, [query, delay]);
   return state;
+}
+
+/**
+ * Review I1: keyboard for a type-ahead dropdown (combobox + listbox). ArrowDown / ArrowUp move the
+ * highlight, Enter picks it, Escape closes. `count` options; `onPick(index)`; `onClose()`.
+ * Returns { active, onKeyDown, reset } — render option i with id `${idPrefix}-${i}`, aria-selected
+ * i === active, and give the input aria-activedescendant when active >= 0.
+ */
+export function useListKeyboard(count, onPick, onClose) {
+  const [active, setActive] = useState(-1);
+  useEffect(() => { setActive(-1); }, [count]);
+  const onKeyDown = (e) => {
+    if (e.key === 'Escape') { setActive(-1); onClose(); return; }
+    if (!count) return;
+    if (e.key === 'ArrowDown') { e.preventDefault(); setActive((a) => (a + 1) % count); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => (a <= 0 ? count - 1 : a - 1)); }
+    else if (e.key === 'Enter' && active >= 0 && active < count) { e.preventDefault(); onPick(active); setActive(-1); }
+  };
+  return { active, onKeyDown, reset: () => setActive(-1) };
 }

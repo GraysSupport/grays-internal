@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import BackButton from '../../components/backbutton';
 import HomeButton from '../../components/homebutton';
-import usePlaceSearch, { suburbOptions, isSearchable } from '../../hooks/usePlaceSearch';
+import usePlaceSearch, { suburbOptions, isSearchable, useListKeyboard } from '../../hooks/usePlaceSearch';
 import { authHeaders, getRoles, hasAnyRole, DELIVERY_QUOTE_ROLES } from '../../utils/auth';
 import { endExpiredSession } from '../../utils/session';
 import { currentUserIsWorkshop } from '../../utils/workshopAccess';
@@ -97,6 +97,13 @@ export default function DeliveryQuotePage() {
     setOtherCategory('');
     setResult(null);
   };
+  // Review I1: one list of place choices (suburbs, plus "unknown postcode") so the keyboard and the
+  // mouse pick from the same thing.
+  const placeChoices = useMemo(() => (unknownPostcode ? [...placeOptions, { key: 'unknown', postcode: place.trim(), state: null, zone_name: null, unknown: true }] : placeOptions), [placeOptions, unknownPostcode, place]);
+  const placeListOpen = placeOpen && !picked && placeChoices.length > 0;
+  const placeKeys = useListKeyboard(placeListOpen ? placeChoices.length : 0, (i) => pickPlace(placeChoices[i]), () => setPlaceOpen(false));
+  const productKeys = useListKeyboard(productOpen ? productMatches.length : 0, (i) => addProduct(productMatches[i]), () => setProductOpen(false));
+
   const setQty = (id, qty) => { setLines((l) => l.map((x) => (x.id === id ? { ...x, qty } : x))); setResult(null); setError(''); };
   const remove = (id) => { setLines((l) => l.filter((x) => x.id !== id)); setResult(null); setError(''); };
   const qtyOk = (v) => /^\d+$/.test(String(v)) && Number(v) >= 1 && Number(v) <= 200;
@@ -171,8 +178,11 @@ export default function DeliveryQuotePage() {
                 <input
                   id="dq-place"
                   role="combobox"
-                  aria-expanded={placeOpen && !picked && (placeOptions.length > 0 || unknownPostcode)}
+                  aria-expanded={placeListOpen}
                   aria-controls="dq-place-options"
+                  aria-autocomplete="list"
+                  aria-activedescendant={placeListOpen && placeKeys.active >= 0 ? `dq-place-opt-${placeKeys.active}` : undefined}
+                  onKeyDown={placeKeys.onKeyDown}
                   autoComplete="off"
                   value={place}
                   onFocus={() => setPlaceOpen(true)}
@@ -181,19 +191,20 @@ export default function DeliveryQuotePage() {
                   placeholder="Start typing a postcode or suburb"
                   className="w-full rounded border p-2"
                 />
-                {placeOpen && !picked && (placeOptions.length > 0 || unknownPostcode) && (
+                {placeListOpen && (
                   <ul id="dq-place-options" role="listbox" aria-label="Matching places" className="absolute z-10 mt-1 max-h-64 w-full overflow-y-auto rounded border bg-white shadow">
-                    {placeOptions.map((o) => (
-                      <li key={o.key} role="option" aria-selected="false" className="cursor-pointer px-3 py-2 text-sm hover:bg-gray-100" onMouseDown={() => pickPlace(o)}>
-                        <span className="font-medium">{o.suburb}</span> {o.state} {o.postcode}
-                        <span className="ml-2 text-xs text-gray-700">{o.zone_name}{o.mode && o.mode !== 'fixed' ? ` · ${o.mode === 'guide' ? 'guide price' : 'quote on request'}` : ''}</span>
+                    {placeChoices.map((o, i) => (
+                      <li key={o.key} id={`dq-place-opt-${i}`} role="option" aria-selected={i === placeKeys.active} className={`cursor-pointer px-3 py-2 text-sm hover:bg-gray-100 ${i === placeKeys.active ? 'bg-gray-100' : ''}`} onMouseDown={() => pickPlace(o)}>
+                        {o.unknown ? (
+                          <><span className="font-medium">{o.postcode}</span> — not in a delivery zone (quote on request)</>
+                        ) : (
+                          <>
+                            <span className="font-medium">{o.suburb}</span> {o.state} {o.postcode}
+                            <span className="ml-2 text-xs text-gray-700">{o.zone_name}{o.mode && o.mode !== 'fixed' ? ` · ${o.mode === 'guide' ? 'guide price' : 'quote on request'}` : ''}</span>
+                          </>
+                        )}
                       </li>
                     ))}
-                    {unknownPostcode && (
-                      <li role="option" aria-selected="false" className="cursor-pointer px-3 py-2 text-sm hover:bg-gray-100" onMouseDown={() => pickPlace({ postcode: place.trim(), state: null, zone_name: null })}>
-                        <span className="font-medium">{place.trim()}</span> — not in a delivery zone (quote on request)
-                      </li>
-                    )}
                   </ul>
                 )}
               </div>
@@ -216,6 +227,9 @@ export default function DeliveryQuotePage() {
                   role="combobox"
                   aria-expanded={productOpen}
                   aria-controls="dq-product-options"
+                  aria-autocomplete="list"
+                  aria-activedescendant={productOpen && productKeys.active >= 0 ? `dq-product-opt-${productKeys.active}` : undefined}
+                  onKeyDown={productKeys.onKeyDown}
                   autoComplete="off"
                   value={productSearch}
                   onFocus={() => setProductOpen(true)}
@@ -226,12 +240,12 @@ export default function DeliveryQuotePage() {
                 />
                 {productOpen && (
                   <ul id="dq-product-options" role="listbox" aria-label="Matching products" className="absolute z-10 mt-1 max-h-48 w-full overflow-y-auto rounded border bg-white shadow">
-                    {productMatches.map((p) => (
-                      <li key={p.sku} role="option" aria-selected="false" className="cursor-pointer px-2 py-1 text-sm hover:bg-gray-100" onMouseDown={() => addProduct(p)}>
+                    {productMatches.map((p, i) => (
+                      <li key={p.sku} id={`dq-product-opt-${i}`} role="option" aria-selected={i === productKeys.active} className={`cursor-pointer px-2 py-1 text-sm hover:bg-gray-100 ${i === productKeys.active ? 'bg-gray-100' : ''}`} onMouseDown={() => addProduct(p)}>
                         {p.sku} — {p.name} {p.brand ? `(${p.brand})` : ''}
                       </li>
                     ))}
-                    {!productMatches.length && <li className="px-2 py-2 text-sm text-gray-700">No matches</li>}
+                    {!productMatches.length && <li role="option" aria-disabled="true" aria-selected="false" className="px-2 py-2 text-sm text-gray-700">No matches</li>}
                   </ul>
                 )}
               </div>
