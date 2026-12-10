@@ -56,7 +56,7 @@ check('idempotent: every INSERT has ON CONFLICT DO NOTHING or WHERE NOT EXISTS',
   && (seed.sql.match(/ON CONFLICT[^;]*DO NOTHING/g) || []).length === 7 && /WHERE NOT EXISTS \(SELECT 1 FROM delivery_rate_version WHERE label = 'v1'\)/.test(seed.sql)
   && /WHERE NOT EXISTS \(SELECT 1 FROM delivery_rate_version WHERE label = 'v2'\)/.test(seed.sql));
 check('v1 goes in as history (retired); v2 becomes active only when no version is active, else a DRAFT (never replaces an approved one)',
-  /SELECT 'v1'[\s\S]*?'retired', now\(\)/.test(seed.sql) && /SELECT 'v2'[\s\S]*?CASE WHEN EXISTS \(SELECT 1 FROM delivery_rate_version WHERE status = 'active'\) THEN 'draft' ELSE 'active' END/.test(seed.sql));
+  /SELECT 'v1'[\s\S]*?'retired', NULL/.test(seed.sql) && /SELECT 'v2'[\s\S]*?CASE WHEN EXISTS \(SELECT 1 FROM delivery_rate_version WHERE status = 'active'\) THEN 'draft' ELSE 'active' END/.test(seed.sql));
 
 console.log('\nv2 — halfway towards the owner\'s regional rate card (11 Dec 2026)');
 {
@@ -72,6 +72,10 @@ console.log('\nv2 — halfway towards the owner\'s regional rate card (11 Dec 20
   check('factors halfway to the card ratios, to 0.05', F2['small-accessories'] === 0.4 && F2['rowers-ski'] === 0.75 && F2.benches === 0.75 && F2['upright-recumbent-ube'] === 0.85
     && F2['spin-air-bikes'] === 0.8 && F2.treadmills === 1 && F2.stepmills === 1.05 && F2.selectorised === 1.1 && F2['plate-loaded'] === 1.15
     && F2['dual-cable'] === 1.25 && F2['racks-rigs'] === 1.3 && F2.specialty === 0.9, JSON.stringify(F2));
+  check('review I1: a different "v2" (e.g. a rates-admin draft) makes the seed stop with an error, not skip silently',
+    /IF EXISTS \(SELECT 1 FROM delivery_rate_version WHERE label = 'v2' AND notes NOT LIKE 'v2 \(owner, 11 Dec 2026\)%'\) THEN\s+RAISE EXCEPTION/.test(seed.sql)
+    && seed.sql.indexOf('RAISE EXCEPTION') < seed.sql.indexOf("SELECT 'v2'"));
+  check('v1 history carries no approval date (it was never live on a fresh database)', /SELECT 'v1'[\s\S]*?'retired', NULL/.test(seed.sql));
   check('card ratios as measured (accessories 0.27, bikes 0.80, strength 1.10, racks 1.29)', Math.abs(seed.v2.ratio['small-accessories'] - 0.274) < 0.001 && Math.abs(seed.v2.ratio.benches - 0.802) < 0.001
     && Math.abs(seed.v2.ratio.selectorised - 1.099) < 0.001 && Math.abs(seed.v2.ratio['racks-rigs'] - 1.294) < 0.001);
 }

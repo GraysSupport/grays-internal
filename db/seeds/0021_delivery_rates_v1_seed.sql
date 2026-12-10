@@ -2704,7 +2704,7 @@ INSERT INTO delivery_rate_version (label, fitted_from, fitted_to, jobs_used, not
 SELECT 'v1', DATE '2025-09-02', DATE '2026-12-10', 481,
        'v1 from the owner-approved analysis (spec 10 Dec 2026): base = zone treadmill carrier cost x 1.20, set-B size factors, tiers 100/60/30/30, 5+ items quote on request. Back-test on 481 jobs: price/cost 1.19.',
        '{"2":0.6,"3":0.3,"4":0.3,"max_items":4}'::jsonb,
-       'retired', now()
+       'retired', NULL
 WHERE NOT EXISTS (SELECT 1 FROM delivery_rate_version WHERE label = 'v1');
 
 INSERT INTO delivery_zone_rate (rate_version_id, zone_key, mode, base_price, guide_figure, carrier_cost_ref, sample_jobs)
@@ -2753,6 +2753,12 @@ SELECT v.id, c.key, c.factor
   ) AS c(key, factor)
  WHERE v.label = 'v1'
 ON CONFLICT (rate_version_id, category_key) DO NOTHING;
+
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM delivery_rate_version WHERE label = 'v2' AND notes NOT LIKE 'v2 (owner, 11 Dec 2026)%') THEN
+    RAISE EXCEPTION 'A different rate version is already labelled v2 - rename or discard it, then re-run this seed';
+  END IF;
+END $$;
 
 INSERT INTO delivery_rate_version (label, fitted_from, fitted_to, jobs_used, notes, tiers, status, approved_at)
 SELECT 'v2', DATE '2025-09-02', DATE '2026-12-10', 481,

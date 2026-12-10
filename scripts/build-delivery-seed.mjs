@@ -58,7 +58,13 @@ export function halfwayTowardsCard(zones, cats, cardCsv) {
   const row = (name) => card.find((r) => r.category === name);
   const lc = row('Large Cardio');
   const cardBase = new Map();
-  for (const r of regions) for (const z of CARD_ZONE_ALIASES[r] || [r]) cardBase.set(z, Number(lc[r]));
+  const zoneKeys = new Set(zones.map((z) => z.key));
+  for (const r of regions) {
+    for (const z of CARD_ZONE_ALIASES[r] || [r]) {
+      if (!zoneKeys.has(z)) throw new Error(`rate card region ${r} has no zone ${z}`); // review: never ignore a region silently
+      cardBase.set(z, Number(lc[r]));
+    }
+  }
   const ratio = new Map();
   for (const [name, keys] of Object.entries(CARD_CATEGORY_KEYS)) {
     const r = row(name);
@@ -154,9 +160,16 @@ ON CONFLICT (rate_version_id, category_key) DO NOTHING;`,
 SELECT 'v1', DATE '2025-09-02', DATE '2026-12-10', 481,
        'v1 from the owner-approved analysis (spec 10 Dec 2026): base = zone treadmill carrier cost x 1.20, set-B size factors, tiers 100/60/30/30, 5+ items quote on request. Back-test on 481 jobs: price/cost 1.19.',
        ${lit(JSON.stringify(TIERS_V1))}::jsonb,
-       'retired', now()
+       'retired', NULL
 WHERE NOT EXISTS (SELECT 1 FROM delivery_rate_version WHERE label = 'v1');`);
   L.push(...versionRates('v1', zones, cats));
+  // Review I1: a superadmin draft made in the rates admin is also called v{n}; if a different "v2"
+  // already exists the seed must stop loudly, never skip the halfway rates in silence.
+  L.push(`DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM delivery_rate_version WHERE label = 'v2' AND notes NOT LIKE 'v2 (owner, 11 Dec 2026)%') THEN
+    RAISE EXCEPTION 'A different rate version is already labelled v2 - rename or discard it, then re-run this seed';
+  END IF;
+END $$;`);
   L.push(`INSERT INTO delivery_rate_version (label, fitted_from, fitted_to, jobs_used, notes, tiers, status, approved_at)
 SELECT 'v2', DATE '2025-09-02', DATE '2026-12-10', 481,
        'v2 (owner, 11 Dec 2026): v1 pulled halfway towards the owner''s regional rate card - regional zone prices and all size factors moved halfway, tiers and zone modes unchanged.',
@@ -170,7 +183,7 @@ WHERE NOT EXISTS (SELECT 1 FROM delivery_rate_version WHERE label = 'v2');`);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const { sql, zones, cats, postcodes, doubles, unassigned, skipped } = buildSeed();
+  const { sql, zones, cats, postcodes, doubles, unassigned, skipped, v2 } = buildSeed();
   if (process.argv.includes('--check')) {
     const cur = readFileSync(OUT, 'utf8').replace(/\r\n/g, '\n');
     if (cur !== sql) { console.error('db/seeds/0021_delivery_rates_v1_seed.sql is out of date — run node scripts/build-delivery-seed.mjs'); process.exit(1); }
@@ -180,7 +193,6 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     console.log(`wrote seed: ${zones.length} zones, ${cats.length} categories, ${postcodes.length} postcodes (${unassigned} unassigned skipped)`);
     for (const d of doubles) console.log(`  two zones: ${d.postcode} ${d.state} ${d.zones.join(' / ')} → ${d.kept}`);
     for (const k of skipped) console.log(`  not seeded (quote on request, owner to confirm): ${k}`);
-    const { v2 } = buildSeed();
     for (const z of v2.zones) { const a = zones.find((x) => x.key === z.key); if (a.base_price !== z.base_price || a.guide_figure !== z.guide_figure) console.log(`  v2 ${z.key}: base ${a.base_price} -> ${z.base_price}, guide ${a.guide_figure} -> ${z.guide_figure}`); }
     for (const c of v2.cats) { const a = cats.find((x) => x.key === c.key); if (a.factor !== c.factor) console.log(`  v2 ${c.key}: x${a.factor} -> x${c.factor}`); }
   }
