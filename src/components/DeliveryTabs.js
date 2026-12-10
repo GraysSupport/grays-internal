@@ -11,6 +11,8 @@ export default function DeliveryTabs({ className = '' }) {
   // Completed (view only, Paid / Outstanding instead of amounts) — but not the collections tabs.
   const isWorkshop = currentUserIsWorkshop();
   const canPlanRun = hasAnyRole(getRoles(), TEMP_RUN_ROLES) && !isWorkshop;
+  // P37b: the delivery quote calculator (same roles as the server: lib/handlers/deliveryQuote.js).
+  const canQuote = hasAnyRole(getRoles(), ['superadmin', 'admin', 'staff', 'sales', 'logistics']) && !isWorkshop;
 
   // Normalize trailing slash (so "/delivery_operations/" matches "/delivery_operations")
   const path = pathname.replace(/\/+$/, '') || '/';
@@ -20,6 +22,7 @@ export default function DeliveryTabs({ className = '' }) {
     toBeBooked: path.startsWith('/delivery_operations/to-be-booked'),
     schedule: path.startsWith('/delivery_operations/schedule'),
     tempRun: path.startsWith('/delivery_operations/temp-run'),
+    quote: path.startsWith('/delivery_operations/quote'),
     currentCollections: path.startsWith('/delivery_operations/current-collections'),
 
     completedOps: path.startsWith('/delivery_operations/completed-operations'),
@@ -78,6 +81,16 @@ export default function DeliveryTabs({ className = '' }) {
           >
             Current Collections
           </Link>}
+
+          {canQuote && (
+            <Link
+              to="/delivery_operations/quote"
+              className={tabCls(isActive.quote)}
+              aria-current={isActive.quote ? 'page' : undefined}
+            >
+              Quote calculator
+            </Link>
+          )}
 
           {/* G8 — planning only; never books anything (logistics + superadmin) */}
           {canPlanRun && (
