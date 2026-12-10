@@ -1,10 +1,14 @@
-// P37b (owner-approved spec 10 Dec 2026 §6) — Delivery Operations → Quote calculator.
+// P37b (owner-approved spec 10 Dec 2026 §6) — Delivery Quote calculator. Owner, 11 Dec 2026: moved out of
+// Delivery Operations to its own item in the home side panel (/delivery-quote); the postcode / suburb
+// and product searches are type-ahead dropdowns, like the create-workorder form.
 // Sales / office / logistics staff enter a postcode or suburb and the items, and get a GST-inclusive
 // delivery price from the approved rate tables. Read-only: nothing is booked, charged or saved, and
 // no free delivery or discount is ever applied (those stay a sales decision on the workorder).
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import DeliveryTabs from '../../components/DeliveryTabs';
+import BackButton from '../../components/backbutton';
+import HomeButton from '../../components/homebutton';
+import usePlaceSearch, { suburbOptions, isSearchable } from '../../hooks/usePlaceSearch';
 import { authHeaders, getRoles, hasAnyRole, DELIVERY_QUOTE_ROLES } from '../../utils/auth';
 import { endExpiredSession } from '../../utils/session';
 import { currentUserIsWorkshop } from '../../utils/workshopAccess';
@@ -29,16 +33,19 @@ export default function DeliveryQuotePage() {
   const [categories, setCategories] = useState([]);
   const [products, setProducts] = useState([]);
   const [place, setPlace] = useState('');
-  const [matches, setMatches] = useState([]);
-  const [picked, setPicked] = useState(null); // { postcode, state, zone_name }
+  const [placeOpen, setPlaceOpen] = useState(false);
+  const [picked, setPicked] = useState(null); // { postcode, state, zone_name, suburb }
   const [productSearch, setProductSearch] = useState('');
+  const [productOpen, setProductOpen] = useState(false);
   const [otherCategory, setOtherCategory] = useState('');
   const [lines, setLines] = useState([]);
   const [installation, setInstallation] = useState(false);
   const [result, setResult] = useState(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [searched, setSearched] = useState(false);
+  const placeSearch = usePlaceSearch(picked ? '' : place);
+  const placeOptions = useMemo(() => suburbOptions(placeSearch.matches, placeSearch.query), [placeSearch]);
+  const unknownPostcode = /^\d{4}$/.test(place.trim()) && placeSearch.status === 'ready' && placeSearch.query === place.trim() && !placeSearch.matches.length;
 
   const handleStatus = useCallback((res) => {
     if (res.status === 401) { endExpiredSession(navigate); return true; }
@@ -70,35 +77,19 @@ export default function DeliveryQuotePage() {
     return () => { gone = true; };
   }, [allowed, handleStatus]);
 
-  const findPlace = async (e) => {
-    e?.preventDefault();
-    const q = place.trim();
-    if (!q) return;
-    setError(''); setResult(null); setPicked(null); setMatches([]); setSearched(false);
-    try {
-      const res = await fetch(`/api/delivery-quote?resource=zones&q=${encodeURIComponent(q)}`, { headers: authHeaders() });
-      if (handleStatus(res)) return;
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data?.error || 'Could not search places');
-      const list = Array.isArray(data.matches) ? data.matches : [];
-      setMatches(list);
-      setSearched(true);
-      // One match (postcode or suburb) is picked straight away; an unknown postcode is still quotable
-      // (quote on request).
-      if (list.length === 1) setPicked({ postcode: list[0].postcode, state: list[0].state, zone_name: list[0].zone_name });
-      else if (!list.length && /^\d{4}$/.test(q)) setPicked({ postcode: q, state: null, zone_name: null });
-    } catch (err) {
-      setError(err.message);
-    }
+  const pickPlace = (o) => {
+    setPicked({ postcode: o.postcode, state: o.state, zone_name: o.zone_name, suburb: o.suburb || null });
+    setPlace(o.suburb ? `${o.suburb} ${o.state} ${o.postcode}` : o.postcode);
+    setPlaceOpen(false); setResult(null); setError('');
   };
 
+  // Same search as the create-workorder form: every word must appear in SKU, name or brand; up to 50.
   const productMatches = useMemo(() => {
     const words = productSearch.toLowerCase().split(/\s+/).filter(Boolean);
-    if (!words.length) return [];
-    return products.filter((p) => words.every((w) => `${p.sku} ${p.name} ${p.brand || ''}`.toLowerCase().includes(w))).slice(0, 8);
+    return products.filter((p) => words.every((w) => `${p.sku} ${p.name} ${p.brand || ''}`.toLowerCase().includes(w))).slice(0, 50);
   }, [productSearch, products]);
 
-  const addProduct = (p) => { setLines((l) => [...l, newLine({ sku: p.sku, label: `${p.sku} — ${p.name}` })]); setProductSearch(''); setResult(null); setError(''); };
+  const addProduct = (p) => { setLines((l) => [...l, newLine({ sku: p.sku, label: `${p.sku} — ${p.name}` })]); setProductSearch(''); setProductOpen(false); setResult(null); setError(''); };
   const addOther = () => {
     const c = categories.find((x) => x.key === otherCategory);
     if (!c) return;
@@ -144,10 +135,9 @@ export default function DeliveryQuotePage() {
           <div className="mx-auto max-w-lg rounded-xl border bg-white p-6">
             <h1 className="text-xl font-semibold">Delivery quote calculator</h1>
             <p className="mt-2 text-gray-700">The quote calculator is for office, sales and logistics logins.</p>
-            <Link to="/delivery_operations" className="mt-4 inline-block text-sm underline">Back to Delivery Operations</Link>
+            <Link to="/dashboard" className="mt-4 inline-block text-sm underline">Back to the dashboard</Link>
           </div>
         </main>
-        <DeliveryTabs />
       </div>
     );
   }
@@ -155,12 +145,17 @@ export default function DeliveryQuotePage() {
   const q = result?.quote;
   return (
     <div className="flex min-h-screen flex-col bg-gray-50 text-gray-900">
-      <header className="border-b bg-white">
-        <div className="px-4 py-4">
+      <div className="fixed top-4 left-6 z-50 flex gap-2">
+        <HomeButton />
+        <BackButton />
+      </div>
+      {/* max-sm:pt-16 clears the fixed Home/Back overlay (same as Products). */}
+      <header className="border-b bg-white max-sm:pt-16">
+        <div className="px-4 py-4 text-center">
           <h1 className="text-2xl font-semibold tracking-tight">Delivery quote calculator</h1>
           <p className="text-sm text-gray-700">Prices are GST inclusive, from Grays&apos; own carrier costs. Nothing here books or charges a delivery.</p>
           {hasAnyRole(getRoles(), ['superadmin']) && (
-            <Link to="/delivery_operations/quote-rates" className="mt-1 inline-block text-sm underline">Delivery rates (superadmin)</Link>
+            <Link to="/delivery-quote/rates" className="mt-1 inline-block text-sm underline">Delivery rates (superadmin)</Link>
           )}
         </div>
       </header>
@@ -171,27 +166,42 @@ export default function DeliveryQuotePage() {
           <>
             <section className="rounded-xl border bg-white p-4">
               <h2 className="mb-2 font-semibold">1. Where to</h2>
-              <form onSubmit={findPlace} className="flex flex-wrap gap-2">
+              <div className="relative">
                 <label htmlFor="dq-place" className="sr-only">Postcode or suburb</label>
-                <input id="dq-place" value={place} onChange={(e) => { setPlace(e.target.value); setPicked(null); setResult(null); setMatches([]); setSearched(false); }} placeholder="Postcode or suburb" className="min-w-0 flex-1 rounded border p-2" />
-                <button type="submit" className="rounded border px-4 py-2 text-sm font-medium hover:bg-gray-50">Find</button>
-              </form>
-              {matches.length > 0 && !picked && (
-                <ul aria-label="Matching places" className="mt-2 max-h-48 divide-y overflow-y-auto rounded border">
-                  {matches.map((m) => (
-                    <li key={`${m.postcode}-${m.state}`}>
-                      <button type="button" className="w-full px-3 py-2 text-left text-sm hover:bg-gray-50" onClick={() => { setPicked({ postcode: m.postcode, state: m.state, zone_name: m.zone_name }); setResult(null); }}>
-                        <span className="font-medium">{m.postcode} {m.state}</span> — {m.zone_name}
-                        <span className="block truncate text-xs text-gray-700">{m.localities}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {searched && matches.length === 0 && picked === null && <p className="mt-2 text-sm text-gray-700">Search by a 4-digit postcode or at least 3 letters of a suburb.</p>}
+                <input
+                  id="dq-place"
+                  role="combobox"
+                  aria-expanded={placeOpen && !picked && (placeOptions.length > 0 || unknownPostcode)}
+                  aria-controls="dq-place-options"
+                  autoComplete="off"
+                  value={place}
+                  onFocus={() => setPlaceOpen(true)}
+                  onBlur={() => setTimeout(() => setPlaceOpen(false), 150)}
+                  onChange={(e) => { setPlace(e.target.value); setPicked(null); setResult(null); setPlaceOpen(true); }}
+                  placeholder="Start typing a postcode or suburb"
+                  className="w-full rounded border p-2"
+                />
+                {placeOpen && !picked && (placeOptions.length > 0 || unknownPostcode) && (
+                  <ul id="dq-place-options" role="listbox" aria-label="Matching places" className="absolute z-10 mt-1 max-h-64 w-full overflow-y-auto rounded border bg-white shadow">
+                    {placeOptions.map((o) => (
+                      <li key={o.key} role="option" aria-selected="false" className="cursor-pointer px-3 py-2 text-sm hover:bg-gray-100" onMouseDown={() => pickPlace(o)}>
+                        <span className="font-medium">{o.suburb}</span> {o.state} {o.postcode}
+                        <span className="ml-2 text-xs text-gray-700">{o.zone_name}{o.mode && o.mode !== 'fixed' ? ` · ${o.mode === 'guide' ? 'guide price' : 'quote on request'}` : ''}</span>
+                      </li>
+                    ))}
+                    {unknownPostcode && (
+                      <li role="option" aria-selected="false" className="cursor-pointer px-3 py-2 text-sm hover:bg-gray-100" onMouseDown={() => pickPlace({ postcode: place.trim(), state: null, zone_name: null })}>
+                        <span className="font-medium">{place.trim()}</span> — not in a delivery zone (quote on request)
+                      </li>
+                    )}
+                  </ul>
+                )}
+              </div>
+              {placeSearch.status === 'unavailable' && <p className="mt-2 text-sm text-gray-700">Place search isn&apos;t available right now.</p>}
+              {!picked && !isSearchable(place) && place.trim() && <p className="mt-2 text-sm text-gray-700">Keep typing — 3 or more digits of a postcode, or 3 or more letters of a suburb.</p>}
               {picked && (
                 <p className="mt-2 text-sm" data-testid="dq-picked">
-                  Delivering to <span className="font-semibold">{picked.postcode}{picked.state ? ` ${picked.state}` : ''}</span>
+                  Delivering to <span className="font-semibold">{picked.suburb ? `${picked.suburb} ` : ''}{picked.postcode}{picked.state ? ` ${picked.state}` : ''}</span>
                   {picked.zone_name ? ` — ${picked.zone_name}` : ' — not in a delivery zone (quote on request)'}
                 </p>
               )}
@@ -200,14 +210,31 @@ export default function DeliveryQuotePage() {
             <section className="rounded-xl border bg-white p-4">
               <h2 className="mb-2 font-semibold">2. Items</h2>
               <label htmlFor="dq-product" className="text-sm font-medium">Add a product</label>
-              <input id="dq-product" value={productSearch} onChange={(e) => setProductSearch(e.target.value)} placeholder="Search by SKU or name" className="mt-1 w-full rounded border p-2" />
-              {productMatches.length > 0 && (
-                <ul aria-label="Matching products" className="mt-1 divide-y rounded border">
-                  {productMatches.map((p) => (
-                    <li key={p.sku}><button type="button" className="w-full px-3 py-2 text-left text-sm hover:bg-gray-50" onClick={() => addProduct(p)}>{p.sku} — {p.name}</button></li>
-                  ))}
-                </ul>
-              )}
+              <div className="relative">
+                <input
+                  id="dq-product"
+                  role="combobox"
+                  aria-expanded={productOpen}
+                  aria-controls="dq-product-options"
+                  autoComplete="off"
+                  value={productSearch}
+                  onFocus={() => setProductOpen(true)}
+                  onBlur={() => setTimeout(() => setProductOpen(false), 150)}
+                  onChange={(e) => { setProductSearch(e.target.value); setProductOpen(true); }}
+                  placeholder="Search product by SKU, name or brand…"
+                  className="mt-1 w-full rounded border p-2"
+                />
+                {productOpen && (
+                  <ul id="dq-product-options" role="listbox" aria-label="Matching products" className="absolute z-10 mt-1 max-h-48 w-full overflow-y-auto rounded border bg-white shadow">
+                    {productMatches.map((p) => (
+                      <li key={p.sku} role="option" aria-selected="false" className="cursor-pointer px-2 py-1 text-sm hover:bg-gray-100" onMouseDown={() => addProduct(p)}>
+                        {p.sku} — {p.name} {p.brand ? `(${p.brand})` : ''}
+                      </li>
+                    ))}
+                    {!productMatches.length && <li className="px-2 py-2 text-sm text-gray-700">No matches</li>}
+                  </ul>
+                )}
+              </div>
               <div className="mt-3 flex flex-wrap items-end gap-2">
                 <div className="min-w-0 flex-1">
                   <label htmlFor="dq-other" className="text-sm font-medium">…or an other item by size</label>
@@ -280,7 +307,6 @@ export default function DeliveryQuotePage() {
           </>
         )}
       </main>
-      <DeliveryTabs />
     </div>
   );
 }

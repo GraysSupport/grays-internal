@@ -5,6 +5,7 @@ import BackButton from '../components/backbutton';
 import HomeButton from '../components/homebutton';
 import CreateCustomerModal from '../components/CreateCustomerModal';
 import { blockWorkshop } from '../components/WorkshopBlocked';
+import usePlaceSearch, { suburbOptions } from '../hooks/usePlaceSearch'; // owner, 11 Dec 2026: postcode → suburb + state
 
 const DELIVERY_STATES = ['VIC', 'NSW', 'ACT', 'TAS', 'QLD', 'WA', 'SA', 'NT'];
 const LEAD_OPTIONS = ['1 Week', '2 Weeks', '3 Weeks', '4 Weeks', '5 Weeks'];
@@ -50,6 +51,11 @@ function CreateWorkorderPage() {
   const [customerInput, setCustomerInput] = useState('');
   const [customers, setCustomers] = useState([]);
   const [products, setProducts] = useState([]);
+  // Owner, 11 Dec 2026: delivery postcode → suggested suburbs (fills suburb + state). Not saved.
+  const [postcode, setPostcode] = useState('');
+  const [postcodeOpen, setPostcodeOpen] = useState(false);
+  const postcodeSearch = usePlaceSearch(postcode);
+  const postcodeOptions = useMemo(() => suburbOptions(postcodeSearch.matches, postcodeSearch.query), [postcodeSearch]);
   const [users, setUsers] = useState([]);
   const [technicians, setTechnicians] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -383,6 +389,47 @@ function CreateWorkorderPage() {
                     </option>
                   ))}
                 </select>
+
+                {/* Delivery postcode (owner, 11 Dec 2026): type it and pick a suburb — fills Delivery Suburb and
+                    Delivery State from the postcode list (migration 0021). A helper only: the postcode itself
+                    is not saved on the workorder. */}
+                <div className="relative">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={4}
+                    role="combobox"
+                    aria-expanded={postcodeOpen && postcodeOptions.length > 0}
+                    aria-controls="wo-postcode-options"
+                    aria-label="Delivery Postcode"
+                    autoComplete="off"
+                    placeholder="Delivery Postcode (fills suburb + state)"
+                    className="border p-2 rounded w-full"
+                    value={postcode}
+                    onFocus={() => setPostcodeOpen(true)}
+                    onBlur={() => setTimeout(() => setPostcodeOpen(false), 150)}
+                    onChange={(e) => { setPostcode(e.target.value.replace(/\D/g, '').slice(0, 4)); setPostcodeOpen(true); }}
+                  />
+                  {postcodeOpen && postcodeOptions.length > 0 && (
+                    <ul id="wo-postcode-options" role="listbox" aria-label="Suburbs for this postcode" className="dropdown-portal absolute z-10 mt-1 max-h-48 w-full overflow-y-auto rounded border bg-white shadow">
+                      {postcodeOptions.map((o) => (
+                        <li
+                          key={o.key}
+                          role="option"
+                          aria-selected={form.delivery_suburb === o.suburb && form.delivery_state === o.state}
+                          className="cursor-pointer px-2 py-1 text-sm hover:bg-gray-100"
+                          onMouseDown={() => {
+                            setForm((f) => ({ ...f, delivery_suburb: o.suburb, delivery_state: o.state }));
+                            setPostcode(o.postcode);
+                            setPostcodeOpen(false);
+                          }}
+                        >
+                          {o.suburb} {o.state} {o.postcode}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
 
                 {/* Delivery Suburb */}
                 <input

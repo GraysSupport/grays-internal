@@ -15,7 +15,7 @@
 
 // Imported with the .js extension on purpose: node (which runs the smoke) resolves ESM
 // specifiers literally and cannot find './auth'. Webpack and jest both accept the extension.
-import { hasAnyRole } from './auth.js';
+import { hasAnyRole, DELIVERY_QUOTE_ROLES } from './auth.js';
 import { LOT_TRACKER_ROLES } from './lotTracker.js';
 import { isWorkshopRestricted } from './workshopAccess.js';
 import { isPodiumEnabled } from './featureFlags.js';
@@ -33,6 +33,7 @@ export const NAV_KEYS = [
   'customers',
   'waitlist',
   'delivery',
+  'delivery-quote',
   'tech-checklist',
   'lot-tracker',
   'peloton',
@@ -102,6 +103,12 @@ export function buildNavItems({ user, roles } = {}) {
     label: 'Delivery Operations',
     to: user?.id === 'WK' ? '/workshop' : '/delivery_operations',
   });
+
+  // P37b delivery quote calculator — its own side-panel item (owner, 11 Dec 2026). Same roles as the
+  // server (lib/handlers/deliveryQuote.js QUOTE_ROLES); never for workshop logins.
+  if (hasAnyRole(effectiveRoles, DELIVERY_QUOTE_ROLES) && !isWorkshopLogin) {
+    items.push({ key: 'delivery-quote', label: 'Delivery Quote', to: '/delivery-quote' });
+  }
 
   if (canUseChecklist) items.push({ key: 'tech-checklist', label: 'Tech Checklist', to: '/tech-checklist' });
   if (canUseLotTracker && !isWorkshopLogin) items.push({ key: 'lot-tracker', label: 'Lot Tracker', to: '/lot-tracker' });

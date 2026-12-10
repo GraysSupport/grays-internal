@@ -2,7 +2,7 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import DeliveryRatesPage from '../delivery_operations/quote-rates';
+import DeliveryRatesPage from '../delivery_quote/rates';
 
 jest.mock('react-hot-toast', () => ({
   __esModule: true,
