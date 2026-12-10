@@ -31,6 +31,7 @@ import ToBeBookedDeliveriesPage from './pages/delivery_operations/to-be-booked';
 import DeliverySchedulePage from './pages/delivery_operations/schedule';
 import TempDeliveryRunPage from './pages/delivery_operations/temp-run';
 import DeliveryQuotePage from './pages/delivery_operations/quote'; // P37b
+import DeliveryRatesPage from './pages/delivery_operations/quote-rates'; // P37c
 import CompletedDeliveriesPage from './pages/delivery_operations/completed-deliveries';
 
 import CurrentCollectionsPage from './pages/delivery_operations/current-collections';
@@ -160,6 +161,7 @@ function App() {
         <Route path="delivery_operations/schedule" element={<DeliverySchedulePage />} />
         <Route path="delivery_operations/temp-run" element={<TempDeliveryRunPage />} />
         <Route path="delivery_operations/quote" element={<DeliveryQuotePage />} />
+        <Route path="delivery_operations/quote-rates" element={<DeliveryRatesPage />} />
         <Route path="delivery_operations/completed-deliveries" element={<CompletedDeliveriesPage />} />
 
         <Route path="delivery_operations/current-collections" element={<CurrentCollectionsPage />} />

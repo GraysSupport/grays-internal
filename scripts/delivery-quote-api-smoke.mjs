@@ -88,7 +88,8 @@ for (const who of [['ED', ['technician']], ['WS', ['workshop']], ['WK', ['admin'
 for (const who of [['GS', ['superadmin']], ['GA', ['admin']], ['SF', ['staff']], SALES, ['LG', ['logistics']]]) {
   check(`${who[1][0]} can read categories`, (await call('GET', who, { query: { resource: 'categories' } })).res.statusCode === 200);
 }
-check('unknown resource → 400', (await call('GET', SALES, { query: { resource: 'rates' } })).res.statusCode === 400);
+check('unknown resource → 400', (await call('GET', SALES, { query: { resource: 'nonsense' } })).res.statusCode === 400);
+check('P37c: rates is superadmin-only (sales → 403)', (await call('GET', SALES, { query: { resource: 'rates' } })).res.statusCode === 403);
 check('PUT → 405 with Allow GET, POST', (await call('PUT', SALES, { query: { resource: 'quote' } })).res.statusCode === 405);
 
 console.log('\ncategories + zones');

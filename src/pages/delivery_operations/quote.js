@@ -159,6 +159,9 @@ export default function DeliveryQuotePage() {
         <div className="px-4 py-4">
           <h1 className="text-2xl font-semibold tracking-tight">Delivery quote calculator</h1>
           <p className="text-sm text-gray-700">Prices are GST inclusive, from Grays&apos; own carrier costs. Nothing here books or charges a delivery.</p>
+          {hasAnyRole(getRoles(), ['superadmin']) && (
+            <Link to="/delivery_operations/quote-rates" className="mt-1 inline-block text-sm underline">Delivery rates (superadmin)</Link>
+          )}
         </div>
       </header>
       <main className="mx-auto w-full max-w-3xl flex-1 space-y-4 p-4">
