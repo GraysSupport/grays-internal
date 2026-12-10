@@ -44,13 +44,14 @@ CREATE TABLE IF NOT EXISTS delivery_size_category (
 
 CREATE TABLE IF NOT EXISTS delivery_rate_version (
   id          SERIAL PRIMARY KEY,
-  label       TEXT NOT NULL,
+  label       TEXT NOT NULL UNIQUE,
   fitted_from DATE,
   fitted_to   DATE,
   jobs_used   INTEGER,
   notes       TEXT,
   tiers       JSONB NOT NULL,
   status      TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'active', 'retired')),
+  CHECK (jsonb_typeof(tiers) = 'object' AND tiers ? 'max_items'),
   created_by  VARCHAR(2),
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
   approved_by VARCHAR(2),

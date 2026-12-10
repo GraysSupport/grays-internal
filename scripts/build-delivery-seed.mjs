@@ -63,8 +63,9 @@ export function buildSeed({ zonesCsv, postcodesCsv, factorsCsv } = {}) {
   const byPc = new Map();
   const doubles = [];
   let unassigned = 0;
+  const skipped = [];
   for (const r of raw) {
-    if (r.zone === UNASSIGNED) { unassigned += 1; continue; }
+    if (r.zone === UNASSIGNED) { unassigned += 1; skipped.push(`${r.postcode} ${r.state} (${String(r.locality).slice(0, 40)})`); continue; }
     const z = zoneByName.get(r.zone);
     if (!z) throw new Error(`postcode ${r.postcode} names unknown zone ${r.zone}`);
     const k = `${r.postcode.padStart(4, '0')}|${r.state}`;
@@ -103,11 +104,11 @@ SELECT v.id, c.key, c.factor
  WHERE v.label = 'v1'
 ON CONFLICT (rate_version_id, category_key) DO NOTHING;`);
   L.push('COMMIT;');
-  return { sql: `${L.join('\n\n')}\n`, zones, cats, postcodes, doubles, unassigned };
+  return { sql: `${L.join('\n\n')}\n`, zones, cats, postcodes, doubles, unassigned, skipped };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const { sql, zones, cats, postcodes, doubles, unassigned } = buildSeed();
+  const { sql, zones, cats, postcodes, doubles, unassigned, skipped } = buildSeed();
   if (process.argv.includes('--check')) {
     const cur = readFileSync(OUT, 'utf8').replace(/\r\n/g, '\n');
     if (cur !== sql) { console.error('db/seeds/0021_delivery_rates_v1_seed.sql is out of date — run node scripts/build-delivery-seed.mjs'); process.exit(1); }
@@ -116,5 +117,6 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     writeFileSync(OUT, sql);
     console.log(`wrote seed: ${zones.length} zones, ${cats.length} categories, ${postcodes.length} postcodes (${unassigned} unassigned skipped)`);
     for (const d of doubles) console.log(`  two zones: ${d.postcode} ${d.state} ${d.zones.join(' / ')} → ${d.kept}`);
+    for (const k of skipped) console.log(`  not seeded (quote on request, owner to confirm): ${k}`);
   }
 }

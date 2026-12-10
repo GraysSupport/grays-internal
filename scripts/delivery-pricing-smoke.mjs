@@ -66,15 +66,21 @@ console.log('\n5+ items, uncategorised, installation');
   const none = P.priceQuote({ zone: MELB, items: [], tiers: TIERS });
   check('no items → error, no price', none.mode === 'error' && none.total === null);
   check('never offers free delivery or reads a workorder', !/free/i.test(JSON.stringify(inst)));
+  const g5 = P.priceQuote({ zone: NSWR, items: [item('Bike', 0.8, 5, 'spin')], tiers: TIERS });
+  check('guide zone + 5 items → quote on request with a guide', g5.mode === 'quote' && g5.total === null && g5.guide === P.roundToNine(599 * 0.8 * 2.5) && g5.flags.includes('five_plus'));
+  const big = P.priceQuote({ zone: MELB, items: [item('Plate', 0.5, 1000000, 'small-accessories')], tiers: TIERS });
+  check('absurd quantity → error, no huge array', big.mode === 'error' && /Too many items/.test(big.message));
+  check('error quote text says what to do + phone', /Too many items/.test(P.quoteText(big)) && /1300 769 556/.test(P.quoteText(big)));
 }
 
 console.log('\nzone pick + quote text');
 check('pickZone: none → null', P.pickZone([]) === null);
 check('pickZone: two zones → the dearer', P.pickZone([{ zone_key: 'a', base_price: 599 }, { zone_key: 'b', base_price: 799 }]) === 'b');
+check('pickZone: a quote zone counts at its guide figure', P.pickZone([{ zone_key: 'q', base_price: null, guide_figure: 1949 }, { zone_key: 'r', base_price: 1219 }]) === 'q');
 {
   const t = P.quoteText(P.priceQuote({ zone: MELB, items: [TM], tiers: TIERS }), { zoneName: 'Melbourne Metro', postcode: '3025' });
   check('quote text: price, GST inc., phone 1300 769 556, no shipping-time promise',
-    /\$309/.test(t) && /GST/i.test(t) && /1300 769 556/.test(t) && !/ships? (in|within)/i.test(t), t);
+    /\$309/.test(t) && /GST/i.test(t) && /1300 769 556/.test(t) && /from first payment/.test(t) && !/ships? (in|within)/i.test(t), t);
   const tq = P.quoteText(P.priceQuote({ zone: NT, items: [TM], tiers: TIERS }), { zoneName: 'Northern Territory', postcode: '0810' });
   check('quote text for quote-on-request says so', /quote on request/i.test(tq) && /1300 769 556/.test(tq), tq);
 }
@@ -86,7 +92,7 @@ for (const [name, want] of [
   ['Concept2 Rower Model D', 'rowers-ski'], ['45 Degree Leg Press', 'plate-loaded'], ['Life Fitness Lat Pulldown', 'selectorised'],
   ['Precor AMT 885', 'ellipticals'], ['StairMaster Stepmill', 'stepmills'], ['Life Fitness 95C Upright Bike', 'upright-recumbent-ube'],
   ['Rubber Flooring Tiles', 'flooring-mats'], ['Hex Dumbbell Set', 'small-accessories'], ['Pilates Reformer', 'specialty'],
-  ['Mystery Widget', null],
+  ['Mystery Widget', null], ['Hammer Strength Flat Bench', 'benches'], ['Smith Machine', 'racks-rigs'], ['Flat Bench Press', 'benches'],
 ]) {
   check(`"${name}" → ${want}`, C.categoriseName(name) === want, String(C.categoriseName(name)));
 }

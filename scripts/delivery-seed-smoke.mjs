@@ -35,7 +35,8 @@ check('set-B factors (spec §4.2)', F['small-accessories'] === 0.5 && F['floorin
   && F.stepmills === 1.1 && F.selectorised === 1.1 && F['dual-cable'] === 1.25 && F['plate-loaded'] === 1.25 && F['racks-rigs'] === 1.3, JSON.stringify(F));
 const keys = seed.postcodes.map((p) => `${p.postcode}|${p.state}`);
 check('every seeded postcode maps to exactly one zone', new Set(keys).size === keys.length && seed.postcodes.every((p) => Z[p.zone.key]));
-check('2,652 postcodes; 20 offshore (no region) not seeded', seed.postcodes.length === 2652 && seed.unassigned === 20, `${seed.postcodes.length}/${seed.unassigned}`);
+check('2,652 postcodes; 20 with no region not seeded (quote on request), and each one is listed', seed.postcodes.length === 2652 && seed.unassigned === 20 && seed.skipped.length === 20, `${seed.postcodes.length}/${seed.unassigned}`);
+check('a re-labelled version can never share v1 (label UNIQUE)', /label\s+TEXT NOT NULL UNIQUE/.test(readFileSync(new URL('../db/migrations/0021_delivery_rates.sql', import.meta.url), 'utf8')));
 check('every postcode is 4 digits', seed.postcodes.every((p) => /^\d{4}$/.test(p.postcode)));
 check('5 two-zone postcodes, each kept the dearer zone (spec §8.3)', seed.doubles.length === 5 && seed.doubles.every((d) => {
   const [a, b] = d.zones.map((n) => seed.zones.find((z) => z.name === n));
