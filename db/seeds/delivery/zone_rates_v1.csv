@@ -1,0 +1,20 @@
+zone,mode,treadmill_carrier_cost,base_price_inc_gst,guide_figure,single_item_jobs,postcodes
+Melbourne Metro,fixed,258.0,309.0,,114,217
+Melbourne Outer & Peninsula,fixed,358.0,429.0,,16,74
+VIC Regional,fixed,405.0,489.0,,10,134
+VIC Regional Far,fixed,692.0,829.0,,9,280
+Sydney Metro,fixed,667.0,799.0,,85,253
+"Newcastle, Central Coast & Wollongong",fixed,686.0,819.0,,13,91
+NSW North Coast,fixed,761.0,909.0,,15,55
+NSW Regional,guide,496.0,599.0,,7,190
+Canberra & ACT,fixed,593.0,709.0,,17,26
+Brisbane & Gold Coast,fixed,679.0,809.0,,41,166
+Sunshine Coast & Wide Bay,fixed,757.0,909.0,,5,61
+QLD Regional,guide,1016.0,1219.0,,4,132
+North & Far North QLD,quote,1625.0,,1949.0,4,89
+Adelaide,fixed,522.0,629.0,,13,135
+SA Regional,guide,650.0,779.0,,4,205
+Perth,fixed,678.0,809.0,,19,134
+WA Regional,guide,1072.0,1289.0,,1,263
+Tasmania,fixed,733.0,879.0,,8,114
+Northern Territory,quote,,,,0,22
