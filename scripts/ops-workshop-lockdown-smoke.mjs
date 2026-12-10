@@ -285,7 +285,7 @@ check('workshopPutViolations: items not an array → refused', workshopPutViolat
   check('technician cannot create a workorder', post.res.statusCode === 403 && writes(post.client).length === 0);
   const del = await wo(reqAs({ id: 'TB', roles: ['technician'], method: 'DELETE', query: { id: '41' } }));
   // P29: the DELETE route is gone for everyone → 405, still nothing written.
-  check('technician cannot delete a workorder', [403, 405].includes(del.res.statusCode) && writes(del.client).length === 0, String(del.res.statusCode));
+  check('technician cannot delete a workorder', del.res.statusCode === 405 && writes(del.client).length === 0, String(del.res.statusCode));
   const techList = await wo(reqAs({ id: 'ED', roles: ['technician'], query: { technicians: '1' } }));
   check('the technicians list still loads', techList.res.statusCode === 200);
 }

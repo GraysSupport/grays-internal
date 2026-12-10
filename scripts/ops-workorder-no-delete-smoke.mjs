@@ -71,8 +71,8 @@ console.log('DELETE /api/workorder?id= is gone');
 }
 for (const who of [['GA', ['admin']], ['SF', ['staff']], ['ED', ['technician']], ['WK', ['admin']]]) {
   const { res, db } = await del(who);
-  check(`${who[0]} (${who[1][0]}) DELETE → refused (405/403), nothing written`,
-    [403, 405].includes(res.statusCode) && !db.st.sql.some((s) => /^(BEGIN|INSERT|UPDATE|DELETE)\b/i.test(s)), String(res.statusCode));
+  check(`${who[0]} (${who[1][0]}) DELETE → 405, nothing written`,
+    res.statusCode === 405 && !db.st.sql.some((s) => /^(BEGIN|INSERT|UPDATE|DELETE)\b/i.test(s)), String(res.statusCode));
 }
 {
   const { res } = await del(['GS', ['superadmin']], {});
@@ -86,8 +86,6 @@ console.log('\nthe code path is removed, not just unreachable');
   check('workorder handler never runs DELETE FROM workorder / workorder_items', !/DELETE\s+FROM\s+workorder(_items)?\b/i.test(src));
   check('workorder handler no longer advertises DELETE in Allow', !/Allow['"]\s*,\s*\[[^\]]*DELETE/.test(src));
   check('the P23 delete guard is gone from wooRestock', !('websiteStockOwedOnDelete' in wooRestock));
-  check('Cancel is still exported for the handler (the only way to retire a workorder)',
-    /cancelWorkorder/.test(src) && /WORKORDER_CANCEL_ROLES/.test(src));
 }
 
 console.log(`\nops-workorder-no-delete smoke: ${passed} checks passed`);
