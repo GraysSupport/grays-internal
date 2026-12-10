@@ -9,8 +9,21 @@
 // request") are not seeded (an unknown postcode already gives quote on request); a postcode listed in
 // two zones takes the dearer zone (spec §8.3) and keeps both locality lists; size factors are set B
 // (column option_B_size_cushion, D5); tiers {"2":0.60,"3":0.30,"4":0.30,"max_items":4} (D6).
+//
+// v2 (owner, 11 Dec 2026: "more towards these rates", chose "halfway"): the owner's regional rate
+// card (db/seeds/delivery/owner_rate_card_regional_2026-12-11.csv, 6 regions x 7 categories) pulls
+// v1 halfway towards it:
+//   - zone base (treadmill) = halfway between v1 and the card's Large Cardio price, rounded to $x9,
+//     for the 6 card regions only (the card's "QLD Regional, Far North, Townsville" column covers both
+//     QLD zones); a quote zone moves its guide figure the same way (NT, with no v1 figure, takes the
+//     card's). Every other zone, and every zone mode, is unchanged.
+//   - size factor = halfway between set B and the card's average ratio to Large Cardio for the
+//     category, rounded to 0.05 (factors are shared by all zones). Tiers unchanged.
+// A fresh database gets v1 retired + v2 active; one that already has an active version gets v2 as a
+// DRAFT for a superadmin to approve.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { roundToNine } from '../lib/deliveryPricing.js';
 
 const DIR = new URL('../db/seeds/delivery/', import.meta.url);
 const OUT = new URL('../db/seeds/0021_delivery_rates_v1_seed.sql', import.meta.url);
@@ -24,6 +37,43 @@ export const CATEGORY_KEY_BY_LABEL = {
   'Racks, rigs & Smith machines': 'racks-rigs', 'Plate-loaded & leg press': 'plate-loaded', 'Specialty (reformer, body scan)': 'specialty',
 };
 const UNASSIGNED = 'Quote on request';
+
+// The owner's card categories → our size categories, and card regions → our zones.
+export const CARD_CATEGORY_KEYS = {
+  Accessories: ['small-accessories', 'flooring-mats'],
+  'Large Cardio': ['treadmills', 'ellipticals', 'stepmills'],
+  'Bikes/Rowers': ['spin-air-bikes', 'upright-recumbent-ube', 'rowers-ski'],
+  Benches: ['benches'],
+  'Strength Machines': ['selectorised', 'plate-loaded'],
+  'Racks/Dual Pulleys': ['racks-rigs', 'dual-cable'],
+  'Health and Fitness': ['specialty'],
+};
+const CARD_ZONE_ALIASES = { 'qld-regional': ['qld-regional', 'north-and-far-north-qld'] };
+const to05 = (x) => Math.round(x * 20 + 1e-9) / 20;
+
+/** v2 = v1 pulled halfway towards the owner's regional card. Pure. */
+export function halfwayTowardsCard(zones, cats, cardCsv) {
+  const card = parseCsv(cardCsv);
+  const regions = Object.keys(card[0]).filter((k) => k !== 'category');
+  const row = (name) => card.find((r) => r.category === name);
+  const lc = row('Large Cardio');
+  const cardBase = new Map();
+  for (const r of regions) for (const z of CARD_ZONE_ALIASES[r] || [r]) cardBase.set(z, Number(lc[r]));
+  const ratio = new Map();
+  for (const [name, keys] of Object.entries(CARD_CATEGORY_KEYS)) {
+    const r = row(name);
+    const avg = regions.reduce((s, z) => s + Number(r[z]) / Number(lc[z]), 0) / regions.length;
+    for (const k of keys) ratio.set(k, avg);
+  }
+  const v2Zones = zones.map((z) => {
+    const c = cardBase.get(z.key);
+    if (c === undefined) return { ...z };
+    if (z.mode === 'quote') return { ...z, guide_figure: roundToNine(((z.guide_figure ?? c) + c) / 2) };
+    return { ...z, base_price: roundToNine((z.base_price + c) / 2) };
+  });
+  const v2Cats = cats.map((c) => (ratio.has(c.key) ? { ...c, factor: to05((c.factor + ratio.get(c.key)) / 2) } : { ...c }));
+  return { zones: v2Zones, cats: v2Cats, ratio: Object.fromEntries(ratio) };
+}
 
 /** Minimal RFC-4180 CSV parser (quoted fields, doubled quotes, CRLF). */
 export function parseCsv(text) {
@@ -78,9 +128,23 @@ export function buildSeed({ zonesCsv, postcodesCsv, factorsCsv } = {}) {
   }
   const postcodes = [...byPc.values()].sort((a, b) => a.state.localeCompare(b.state) || a.postcode.localeCompare(b.postcode));
 
+  const v2 = halfwayTowardsCard(zones, cats, readFileSync(new URL('owner_rate_card_regional_2026-12-11.csv', DIR), 'utf8'));
+  const versionRates = (label, vz, vc) => [
+    `INSERT INTO delivery_zone_rate (rate_version_id, zone_key, mode, base_price, guide_figure, carrier_cost_ref, sample_jobs)
+SELECT v.id, z.key, z.mode, z.base_price, z.guide_figure, z.carrier_cost_ref, z.sample_jobs
+  FROM delivery_rate_version v, (VALUES\n${vz.map((z) => `    (${lit(z.key)}, ${lit(z.mode)}, ${lit(z.base_price)}::numeric, ${lit(z.guide_figure)}::numeric, ${lit(z.carrier_cost_ref)}::numeric, ${lit(z.sample_jobs)}::int)`).join(',\n')}\n  ) AS z(key, mode, base_price, guide_figure, carrier_cost_ref, sample_jobs)
+ WHERE v.label = '${label}'
+ON CONFLICT (rate_version_id, zone_key) DO NOTHING;`,
+    `INSERT INTO delivery_category_factor (rate_version_id, category_key, factor)
+SELECT v.id, c.key, c.factor
+  FROM delivery_rate_version v, (VALUES\n${vc.map((c) => `    (${lit(c.key)}, ${c.factor.toFixed(2)}::numeric)`).join(',\n')}\n  ) AS c(key, factor)
+ WHERE v.label = '${label}'
+ON CONFLICT (rate_version_id, category_key) DO NOTHING;`,
+  ];
+
   const L = [];
   L.push('-- 0021_delivery_rates_v1_seed.sql — GENERATED by scripts/build-delivery-seed.mjs from db/seeds/delivery/*.csv.');
-  L.push('-- Do not edit by hand. P37a: the owner-approved v1 delivery rates (spec 10 Dec 2026). Idempotent.');
+  L.push('-- Do not edit by hand. P37a: the v1 delivery rates (spec 10 Dec 2026) + v2 = v1 halfway towards the owner\'s regional rate card (11 Dec 2026). Idempotent.');
   L.push('-- Run after migration 0021, on Neon dev now and on Production only when the owner merges P37a.');
   L.push('BEGIN;');
   L.push(`INSERT INTO delivery_zone (key, name, sort) VALUES\n${zones.map((z) => `  (${lit(z.key)}, ${lit(z.name)}, ${z.sort})`).join(',\n')}\nON CONFLICT (key) DO NOTHING;`);
@@ -90,21 +154,19 @@ export function buildSeed({ zonesCsv, postcodesCsv, factorsCsv } = {}) {
 SELECT 'v1', DATE '2025-09-02', DATE '2026-12-10', 481,
        'v1 from the owner-approved analysis (spec 10 Dec 2026): base = zone treadmill carrier cost x 1.20, set-B size factors, tiers 100/60/30/30, 5+ items quote on request. Back-test on 481 jobs: price/cost 1.19.',
        ${lit(JSON.stringify(TIERS_V1))}::jsonb,
+       'retired', now()
+WHERE NOT EXISTS (SELECT 1 FROM delivery_rate_version WHERE label = 'v1');`);
+  L.push(...versionRates('v1', zones, cats));
+  L.push(`INSERT INTO delivery_rate_version (label, fitted_from, fitted_to, jobs_used, notes, tiers, status, approved_at)
+SELECT 'v2', DATE '2025-09-02', DATE '2026-12-10', 481,
+       'v2 (owner, 11 Dec 2026): v1 pulled halfway towards the owner''s regional rate card - regional zone prices and all size factors moved halfway, tiers and zone modes unchanged.',
+       ${lit(JSON.stringify(TIERS_V1))}::jsonb,
        CASE WHEN EXISTS (SELECT 1 FROM delivery_rate_version WHERE status = 'active') THEN 'draft' ELSE 'active' END,
        CASE WHEN EXISTS (SELECT 1 FROM delivery_rate_version WHERE status = 'active') THEN NULL ELSE now() END
-WHERE NOT EXISTS (SELECT 1 FROM delivery_rate_version WHERE label = 'v1');`);
-  L.push(`INSERT INTO delivery_zone_rate (rate_version_id, zone_key, mode, base_price, guide_figure, carrier_cost_ref, sample_jobs)
-SELECT v.id, z.key, z.mode, z.base_price, z.guide_figure, z.carrier_cost_ref, z.sample_jobs
-  FROM delivery_rate_version v, (VALUES\n${zones.map((z) => `    (${lit(z.key)}, ${lit(z.mode)}, ${lit(z.base_price)}::numeric, ${lit(z.guide_figure)}::numeric, ${lit(z.carrier_cost_ref)}::numeric, ${lit(z.sample_jobs)}::int)`).join(',\n')}\n  ) AS z(key, mode, base_price, guide_figure, carrier_cost_ref, sample_jobs)
- WHERE v.label = 'v1'
-ON CONFLICT (rate_version_id, zone_key) DO NOTHING;`);
-  L.push(`INSERT INTO delivery_category_factor (rate_version_id, category_key, factor)
-SELECT v.id, c.key, c.factor
-  FROM delivery_rate_version v, (VALUES\n${cats.map((c) => `    (${lit(c.key)}, ${c.factor.toFixed(2)}::numeric)`).join(',\n')}\n  ) AS c(key, factor)
- WHERE v.label = 'v1'
-ON CONFLICT (rate_version_id, category_key) DO NOTHING;`);
+WHERE NOT EXISTS (SELECT 1 FROM delivery_rate_version WHERE label = 'v2');`);
+  L.push(...versionRates('v2', v2.zones, v2.cats));
   L.push('COMMIT;');
-  return { sql: `${L.join('\n\n')}\n`, zones, cats, postcodes, doubles, unassigned, skipped };
+  return { sql: `${L.join('\n\n')}\n`, zones, cats, postcodes, doubles, unassigned, skipped, v2 };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
@@ -118,5 +180,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     console.log(`wrote seed: ${zones.length} zones, ${cats.length} categories, ${postcodes.length} postcodes (${unassigned} unassigned skipped)`);
     for (const d of doubles) console.log(`  two zones: ${d.postcode} ${d.state} ${d.zones.join(' / ')} → ${d.kept}`);
     for (const k of skipped) console.log(`  not seeded (quote on request, owner to confirm): ${k}`);
+    const { v2 } = buildSeed();
+    for (const z of v2.zones) { const a = zones.find((x) => x.key === z.key); if (a.base_price !== z.base_price || a.guide_figure !== z.guide_figure) console.log(`  v2 ${z.key}: base ${a.base_price} -> ${z.base_price}, guide ${a.guide_figure} -> ${z.guide_figure}`); }
+    for (const c of v2.cats) { const a = cats.find((x) => x.key === c.key); if (a.factor !== c.factor) console.log(`  v2 ${c.key}: x${a.factor} -> x${c.factor}`); }
   }
 }
