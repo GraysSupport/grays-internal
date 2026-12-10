@@ -5,6 +5,7 @@ import BackButton from '../components/backbutton';
 import HomeButton from '../components/homebutton';
 import CreateCustomerModal from '../components/CreateCustomerModal';
 import { blockWorkshop } from '../components/WorkshopBlocked';
+import { conditionForPickedProduct } from '../utils/productCondition'; // P34
 
 const DELIVERY_STATES = ['VIC', 'NSW', 'ACT', 'TAS', 'QLD', 'WA', 'SA', 'NT'];
 const LEAD_OPTIONS = ['1 Week', '2 Weeks', '3 Weeks', '4 Weeks', '5 Weeks'];
@@ -564,6 +565,9 @@ function CreateWorkorderPage() {
                                   onMouseDown={() => {
                                     updateItem(index, 'product_id', p.sku);
                                     updateItem(index, 'is_custom', false);
+                                    // P34: pre-fill the line's condition from the product (still editable);
+                                    // a product with no condition leaves the line as it was.
+                                    updateItem(index, 'condition', conditionForPickedProduct(p, item.condition));
                                     setOpenProductDropdownIdx(null);
                                     setProductSearch((s) => ({ ...s, [index]: '' }));
                                   }}
