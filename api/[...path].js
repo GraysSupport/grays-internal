@@ -23,6 +23,7 @@ import { handleAccessLog } from '../lib/accessLog.js'; // SEC1
 import { buildJourney } from '../lib/customerJourney.js';
 import { handleWebsiteStockCron } from '../lib/wooStockRetry.js';
 import { handleWebsiteStock, handleWebsiteStockDrift } from '../lib/websiteStockView.js';
+import { handleDeliveryQuote } from '../lib/handlers/deliveryQuote.js'; // P37b
 import { refuseWorkshop } from '../lib/workshopAccess.js';
 import { isPodiumEnabled, podiumDisabled } from '../lib/featureFlags.js';
 import { apiLoginGate, signLoginToken, refreshLogin } from '../lib/apiLogin.js';
@@ -158,6 +159,10 @@ export default async function handler(req, res) {
         return handleWebsiteStock(req, res, { getClient: getClientWithTimezone });
       case 'website-stock-drift':
         return handleWebsiteStockDrift(req, res, { getClient: getClientWithTimezone });
+
+      // P37b delivery quote calculator — read-only, role-gated in the handler. One segment (?resource=).
+      case 'delivery-quote':
+        return handleDeliveryQuote(req, res, { getClient: getClientWithTimezone });
 
       default:
         return res.status(404).json({ error: 'Not found' });

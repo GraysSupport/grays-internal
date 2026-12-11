@@ -41,6 +41,10 @@ function decodeJwtRoles(token) {
  * (authoritative), then the stored user object, then the legacy single `access` value
  * so pre-F0b/pre-roles sessions still resolve to at least their primary role.
  */
+// P37b: who may use the delivery quote calculator (display only — the server, lib/handlers/
+// deliveryQuote.js QUOTE_ROLES, decides).
+export const DELIVERY_QUOTE_ROLES = ['superadmin', 'admin', 'staff', 'sales', 'logistics'];
+
 export function getRoles() {
   const token = getToken();
   const fromJwt = token ? decodeJwtRoles(token) : null;
