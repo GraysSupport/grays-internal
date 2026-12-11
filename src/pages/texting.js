@@ -54,6 +54,8 @@ export default function TextingPage() {
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
   const bottomRef = useRef(null);
+  const selectedRef = useRef(null);
+  useEffect(() => { selectedRef.current = selected; }, [selected]);
 
   const loadStatus = useCallback(async () => {
     const r = await api('/api/sms?resource=status', navigate);
@@ -70,7 +72,8 @@ export default function TextingPage() {
   const loadThread = useCallback(async (id) => {
     if (!id || id === 'new') return;
     const r = await api(`/api/sms?resource=messages&conversation=${encodeURIComponent(id)}`, navigate);
-    if (r?.ok) setThread({ conversation: r.data.conversation, messages: r.data.messages || [] });
+    // Drop a late reply for a conversation that is no longer open (a poll racing a click).
+    if (r?.ok && String(selectedRef.current) === String(id)) setThread({ conversation: r.data.conversation, messages: r.data.messages || [] });
   }, [navigate]);
 
   useEffect(() => {
@@ -93,7 +96,7 @@ export default function TextingPage() {
 
   const send = async (e) => {
     e.preventDefault();
-    if (!text.trim()) return;
+    if (sending || !text.trim()) return;
     setSending(true);
     setError(null);
     const body = selected === 'new' ? { to: newTo, text } : { conversation_id: selected, text };
@@ -103,6 +106,7 @@ export default function TextingPage() {
     if (!r.ok) setError(r.data.error || 'The text was not sent');
     if (r.ok || r.data.message) setText('');
     if (r.data.conversation_id) {
+      selectedRef.current = r.data.conversation_id;
       setSelected(r.data.conversation_id);
       setNewTo('');
       loadThread(r.data.conversation_id);
@@ -151,7 +155,7 @@ export default function TextingPage() {
 
             <div className="grid min-h-[60vh] grid-cols-1 gap-3 md:grid-cols-3">
               <aside className="rounded-xl border bg-white p-2 md:col-span-1" aria-label="Conversations">
-                <button type="button" className={`${PRIMARY} mb-2 w-full`} onClick={() => { setSelected('new'); setThread({ conversation: null, messages: [] }); setError(null); }}>
+                <button type="button" className={`${PRIMARY} mb-2 w-full`} onClick={() => { selectedRef.current = 'new'; setSelected('new'); setThread({ conversation: null, messages: [] }); setError(null); }}>
                   New text
                 </button>
                 {conversations.length === 0 && <p className="p-2 text-sm text-gray-700">No conversations yet.</p>}
@@ -160,7 +164,7 @@ export default function TextingPage() {
                     <li key={c.id}>
                       <button
                         type="button"
-                        onClick={() => { setSelected(c.id); setError(null); }}
+                        onClick={() => { selectedRef.current = c.id; setSelected(c.id); setThread({ conversation: null, messages: [] }); setError(null); }}
                         className={`w-full rounded p-2 text-left text-sm hover:bg-gray-50 ${selected === c.id ? 'bg-red-50 ring-1 ring-[#B50B1D]' : ''}`}
                       >
                         <span className="flex justify-between gap-2">
@@ -221,7 +225,11 @@ export default function TextingPage() {
                         placeholder="Type a text…"
                         value={text}
                         onChange={(e) => setText(e.target.value)}
-                        onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.currentTarget.form.requestSubmit(); } }}
+                        onKeyDown={(e) => {
+                          if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent?.isComposing) return;
+                          e.preventDefault();
+                          if (!sending) send(e);
+                        }}
                       />
                       <button type="submit" className={PRIMARY} disabled={sending || !text.trim() || (selected === 'new' && !newTo.trim())}>
                         {sending ? 'Sending…' : 'Send'}

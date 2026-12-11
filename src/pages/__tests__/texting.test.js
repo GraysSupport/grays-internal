@@ -87,3 +87,24 @@ test('a refused send shows the server reason', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Send' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('only text the numbers on the pilot list');
 });
+
+test('Enter sends once, even when pressed twice while sending', async () => {
+  login(['superadmin']);
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const f = installFetch();
+  const base = f.getMockImplementation();
+  f.mockImplementation(async (url, init) => {
+    if (url.includes('resource=send')) await gate;
+    return base(url, init);
+  });
+  renderPage();
+  await userEvent.click(await screen.findByRole('button', { name: /\+61412345678/ }));
+  await screen.findByText('Hi there');
+  const box = screen.getByLabelText('Message');
+  await userEvent.type(box, 'Once only');
+  await userEvent.type(box, '{Enter}');
+  await userEvent.type(box, '{Enter}');
+  release();
+  await waitFor(() => expect(f.mock.calls.filter(([u]) => u.includes('resource=send'))).toHaveLength(1));
+});

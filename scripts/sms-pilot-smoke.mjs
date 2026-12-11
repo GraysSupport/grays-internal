@@ -48,7 +48,8 @@ check('valid', gw.verifySignature({ rawBody: Buffer.from(body), signature: sig, 
 check('uppercase hex accepted', gw.verifySignature({ rawBody: body, signature: sig.toUpperCase(), timestamp: ts, key: 'k', now: NOW }).ok);
 check('wrong key', gw.verifySignature({ rawBody: body, signature: sig, timestamp: ts, key: 'x', now: NOW }).reason === 'mismatch');
 check('tampered body', gw.verifySignature({ rawBody: body + ' ', signature: sig, timestamp: ts, key: 'k', now: NOW }).reason === 'mismatch');
-check('stale (> 5 min)', gw.verifySignature({ rawBody: body, signature: sig, timestamp: ts, key: 'k', now: NOW + 301_000 }).reason === 'stale');
+check('a 2-day-old retry still verifies (gateway backoff)', gw.verifySignature({ rawBody: body, signature: sig, timestamp: ts, key: 'k', now: NOW + 2 * 86_400_000 }).ok);
+check('stale (> 3 days)', gw.verifySignature({ rawBody: body, signature: sig, timestamp: ts, key: 'k', now: NOW + 3 * 86_400_000 + 1000 }).reason === 'stale');
 check('missing headers', gw.verifySignature({ rawBody: body, key: 'k', now: NOW }).reason === 'missing');
 check('no key configured fails closed', gw.verifySignature({ rawBody: body, signature: sig, timestamp: ts, key: '', now: NOW }).reason === 'no-key');
 
@@ -100,12 +101,15 @@ check('missing events registered', ['sms:received', 'sms:delivered', 'sms:failed
 
 // ---- fake pg client ----
 function fakeDb() {
-  const db = { convos: [], msgs: [], events: new Set(), status: null, seq: 0 };
+  const db = { convos: [], msgs: [], events: new Set(), status: null, seq: 0, tx: [], snapshot: null, failOn: null };
+  const RANK = { queued: 0, pending: 1, sent: 2, delivered: 3, failed: 3 };
   const client = {
     db,
     release() {},
     async query(sql, params = []) {
       const s = sql.replace(/\s+/g, ' ').trim();
+      if (s === 'BEGIN' || s === 'COMMIT' || s === 'ROLLBACK') { db.tx.push(s); if (s === 'ROLLBACK' && db.snapshot) { db.events = new Set(db.snapshot); } if (s === 'BEGIN') db.snapshot = [...db.events]; return { rows: [] }; }
+      if (db.failOn && s.startsWith(db.failOn)) throw new Error('db hiccup');
       if (s.startsWith('INSERT INTO sms_webhook_events')) {
         if (db.events.has(params[0])) return { rows: [] };
         db.events.add(params[0]); return { rows: [{ envelope_id: params[0] }] };
@@ -131,8 +135,8 @@ function fakeDb() {
       }
       if (s.startsWith('UPDATE sms_messages SET status = $2')) {
         const m = db.msgs.find((x) => x.gateway_message_id === params[0] && x.direction === 'out');
-        if (!m || (m.status === 'delivered' && params[1] === 'sent')) return { rows: [] };
-        m.status = params[1]; if (params[1] === 'failed') m.error = params[2];
+        if (!m || !(RANK[m.status] < RANK[params[1]])) return { rows: [] };
+        m.status = params[1]; if (params[1] === 'failed') m.error = params[2]; if (params[1] === 'delivered') m.error = null;
         return { rows: [{ id: m.id }] };
       }
       if (s.startsWith('SELECT COUNT(*)::int AS n FROM sms_messages')) return { rows: [{ n: db.msgs.filter((m) => m.direction === 'out').length }] };
@@ -141,11 +145,11 @@ function fakeDb() {
         db.msgs.push(m); return { rows: [m] };
       }
       if (s.startsWith('UPDATE sms_conversations SET last_message_at = NOW()')) return { rows: [] };
-      if (s.startsWith("UPDATE sms_messages SET status = CASE WHEN status = 'queued'")) {
+      if (s.startsWith("UPDATE sms_messages SET status = CASE WHEN status = 'queued' THEN 'pending'")) {
         const m = db.msgs.find((x) => x.id === params[0]); if (m.status === 'queued') m.status = 'pending'; return { rows: [m] };
       }
-      if (s.startsWith("UPDATE sms_messages SET status = 'failed'")) {
-        const m = db.msgs.find((x) => x.id === params[0]); m.status = 'failed'; m.error = params[1]; return { rows: [m] };
+      if (s.startsWith("UPDATE sms_messages SET status = CASE WHEN status = 'queued' THEN 'failed'")) {
+        const m = db.msgs.find((x) => x.id === params[0]); if (m.status === 'queued') { m.status = 'failed'; m.error = params[1]; } return { rows: [m] };
       }
       if (s.startsWith('SELECT phone FROM sms_conversations')) { const c = db.convos.find((x) => x.id === params[0]); return { rows: c ? [c] : [] }; }
       if (s.startsWith('SELECT id, phone, display_name, opted_out_at FROM sms_conversations')) { const c = db.convos.find((x) => x.id === params[0]); return { rows: c ? [c] : [] }; }
@@ -217,6 +221,10 @@ check('bad number → 400', (await api('POST', 'send', { body: { to: 'abc', text
 await pilot.processWebhookEvent(client, { deviceId: 'dev1', event: 'sms:delivered', id: 'd1', payload: { messageId: outId } }, { env });
 await pilot.processWebhookEvent(client, { deviceId: 'dev1', event: 'sms:sent', id: 's1', payload: { messageId: outId } }, { env });
 check('late "sent" never overwrites "delivered"', client.db.msgs.find((m) => m.gateway_message_id === outId).status === 'delivered');
+await pilot.processWebhookEvent(client, { deviceId: 'dev1', event: 'sms:failed', id: 'f1', payload: { messageId: outId, reason: 'x' } }, { env });
+check('"delivered" is final (late "failed" ignored)', client.db.msgs.find((m) => m.gateway_message_id === outId).status === 'delivered');
+check('the SQL guard ranks statuses', /CASE status::text WHEN 'queued' THEN 0/.test(String(pilot.processWebhookEvent)) || pilot.STATUS_RANK.delivered === 3);
+check('bad conversation_id → 400 (not a 500)', (await api('POST', 'send', { body: { conversation_id: 'abc', text: 'x' } })).statusCode === 400);
 
 const fail = await api('POST', 'send', { body: { conversation_id: 1, text: 'again' }, fetchImpl: fakeFetch(() => ({ status: 503, body: { error: 'QueueLimitExceeded' } })) });
 check('gateway refusal → 502 + message marked failed', fail.statusCode === 502 && fail.body.message.status === 'failed');
@@ -233,7 +241,34 @@ check('unknown resource → 404', (await api('GET', 'nope')).statusCode === 404)
 // ---- webhook URL ----
 console.log('webhookUrlFor');
 check('branch URL preferred', pilot.webhookUrlFor({ headers: { host: 'a.example' } }, { VERCEL_BRANCH_URL: 'b.example' }) === 'https://b.example/api/sms-webhook');
-check('bypass token appended', pilot.webhookUrlFor({ headers: { host: 'a.example' } }, { VERCEL_AUTOMATION_BYPASS_SECRET: 'tok' }) === 'https://a.example/api/sms-webhook?x-vercel-protection-bypass=tok');
+check('dedicated bypass token appended', pilot.webhookUrlFor({ headers: { host: 'a.example' } }, { SMS_WEBHOOK_BYPASS_SECRET: 'tok' }) === 'https://a.example/api/sms-webhook?x-vercel-protection-bypass=tok');
+check('the project-wide bypass secret is never used', !pilot.webhookUrlFor({ headers: { host: 'a.example' } }, { VERCEL_AUTOMATION_BYPASS_SECRET: 'main' }).includes('main'));
+
+// ---- the HTTP-free webhook handler ----
+console.log('handleSmsWebhook');
+const wc = fakeDb();
+const hook = async (envelope, { key = 'k', sigKey = key, tsOver, envOver = env } = {}) => {
+  const raw = Buffer.from(JSON.stringify(envelope));
+  const t = tsOver || String(Math.floor(Date.now() / 1000));
+  return pilot.handleSmsWebhook({ rawBody: raw, signature: gw.signBody(raw.toString('utf8'), t, sigKey), timestamp: t, getClient: async () => wc, env: { ...envOver, SMS_GATEWAY_SIGNING_KEY: key } });
+};
+let h = await hook(recv('w1', MY, 'via http'));
+check('signed webhook → 200 + stored inside a transaction', h.status === 200 && wc.db.msgs.length === 1 && wc.db.tx.join(',') === 'BEGIN,COMMIT');
+h = await hook(recv('w2', MY, 'x'), { sigKey: 'wrong' });
+check('bad signature → 401, nothing stored', h.status === 401 && wc.db.msgs.length === 1);
+h = await hook(recv('w3', MY, 'x'), { envOver: { ...env, FEATURE_SMS_PILOT: '' } });
+check('pilot off → 200 ignored', h.status === 200 && h.body.ignored === 'sms-pilot-disabled');
+h = await hook(recv('w4', MY, 'x'), { key: '' });
+check('no signing key → 503', h.status === 503);
+wc.db.tx = []; wc.db.failOn = 'INSERT INTO sms_messages';
+h = await hook(recv('w5', MY, 'lost?'));
+check('DB failure → 500 + ROLLBACK', h.status === 500 && wc.db.tx.join(',') === 'BEGIN,ROLLBACK');
+wc.db.failOn = null;
+h = await hook(recv('w5', MY, 'lost?'));
+check('the retry is processed, not called a duplicate', h.status === 200 && h.body.status === 'ok' && wc.db.msgs.some((m) => m.body === 'lost?'));
+const bad = Buffer.from('not json'); const t0 = String(Math.floor(Date.now() / 1000));
+h = await pilot.handleSmsWebhook({ rawBody: bad, signature: gw.signBody('not json', t0, 'k'), timestamp: t0, getClient: async () => wc, env: { ...env, SMS_GATEWAY_SIGNING_KEY: 'k' } });
+check('signed but invalid JSON → 400', h.status === 400);
 check('explicit override wins', pilot.webhookUrlFor({}, { SMS_WEBHOOK_URL: 'https://x/y' }) === 'https://x/y');
 
 console.log(`\nsms-pilot smoke: ${passed} checks passed`);
