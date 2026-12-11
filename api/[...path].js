@@ -24,6 +24,7 @@ import { buildJourney } from '../lib/customerJourney.js';
 import { handleWebsiteStockCron } from '../lib/wooStockRetry.js';
 import { handleWebsiteStock, handleWebsiteStockDrift } from '../lib/websiteStockView.js';
 import { handleDeliveryQuote } from '../lib/handlers/deliveryQuote.js'; // P37b
+import { handleSmsApi } from '../lib/smsPilot.js'; // S1/S2 texting pilot
 import { refuseWorkshop } from '../lib/workshopAccess.js';
 import { isPodiumEnabled, podiumDisabled } from '../lib/featureFlags.js';
 import { apiLoginGate, signLoginToken, refreshLogin } from '../lib/apiLogin.js';
@@ -163,6 +164,11 @@ export default async function handler(req, res) {
       // P37b delivery quote calculator — read-only, role-gated in the handler. One segment (?resource=).
       case 'delivery-quote':
         return handleDeliveryQuote(req, res, { getClient: getClientWithTimezone });
+
+      // S1/S2 texting pilot (owner, 11 Dec 2026) — superadmin only, FEATURE_SMS_PILOT, query-form
+      // routes (?resource=). Inbound webhooks arrive at the standalone api/sms-webhook.js.
+      case 'sms':
+        return handleSmsApi(req, res, { getClient: getClientWithTimezone });
 
       default:
         return res.status(404).json({ error: 'Not found' });
