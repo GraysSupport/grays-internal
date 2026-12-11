@@ -497,7 +497,7 @@ export default function WorkshopPage() {
       </div>
 
       {/* Exit-only footer */}
-      <div className="sticky bottom-0 z-30 border-t bg-white shadow-lg">
+      <div className="safe-bottom-bar sticky bottom-0 z-30 border-t bg-white shadow-lg">
         <div className="px-3 py-2 flex items-center justify-end">
           <a
             href="/dashboard"

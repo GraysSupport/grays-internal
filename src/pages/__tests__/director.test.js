@@ -187,7 +187,8 @@ describe("Dashboard — Director's View button", () => {
     login([role], 'GA');
     quietFetch();
     renderDash();
-    await screen.findByText(/Dashboard Analytics/);
+    // Workshop logins land on the phone home (owner, 11 Dec 2026), office logins on the dashboard.
+    await screen.findByText(role === 'technician' ? 'Dispatch evidence' : /Dashboard Analytics/);
     expect(screen.queryByRole('button', { name: "Director's View" })).not.toBeInTheDocument();
   });
 });
