@@ -38,7 +38,7 @@ export default function DeliveryTabs({ className = '' }) {
     ].join(' ');
 
   return (
-    <div className={`sticky bottom-0 z-30 border-t bg-white shadow-lg ${className}`}>
+    <div className={`safe-bottom-bar sticky bottom-0 z-30 border-t bg-white shadow-lg ${className}`}>
       <div className="px-3 py-2">
         <nav className="flex items-center gap-1 overflow-x-auto whitespace-nowrap">
           {/* Current */}

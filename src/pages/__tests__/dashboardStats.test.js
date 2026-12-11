@@ -14,7 +14,7 @@
 //  - one failing endpoint only hides its own cards, and says so instead of showing a fake 0.
 
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import Dashboard from '../dashboard';
 
@@ -93,56 +93,41 @@ afterEach(() => {
   jest.resetAllMocks();
 });
 
+// Workshop phone home (owner, 11 Dec 2026): workshop logins no longer get the dashboard numbers —
+// they land on quick links + the dispatch-evidence search (components/WorkshopHome.js). This
+// replaces G19's "workshop logins see real numbers"; G17 still holds (nothing with customer
+// contact or money is loaded at all now).
 describe.each([
   ['a technician', TECHNICIAN],
   ['the workshop role', WORKSHOP],
   ['the WK kiosk (an admin login, restricted by id)', WK],
-])('G19 — %s sees real numbers, not zeros', (_name, who) => {
-  test('workorder, delivery and stock counts are filled in', async () => {
+])('Workshop phone home — %s gets quick links, not numbers', (_name, who) => {
+  test('the quick-link home is shown and no dashboard card is', async () => {
     renderAs(who);
-    await waitFor(() => expect(cardValue('Active Workorders')).toBe('2'));
-    expect(cardValue('Past Target (Active WOs)')).toBe('1');
-    expect(cardValue('Important Workorders')).toBe('1');
-    expect(cardValue('Deliveries Today (Booked)')).toBe('1');
-    expect(cardValue('Total Products')).toBe('3');
-    expect(cardValue('In Stock')).toBe('2');
-    expect(cardValue('Out of Stock')).toBe('1');
-    expect(cardValue('Collections This Week')).toBe('1');
-    expect(screen.getByText(/To Be Booked Deliveries:/).parentElement).toHaveTextContent('2');
+    expect(await screen.findByTestId('workshop-home')).toBeInTheDocument();
+    expect(screen.queryByText('Dashboard Analytics')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Active Workorders', level: 3 })).not.toBeInTheDocument();
   });
 
-  test('the waitlist is never loaded or shown (customer contact — G17)', async () => {
+  test('none of the dashboard data is loaded (waitlist, workorders, deliveries, stock, collections)', async () => {
     renderAs(who);
-    await waitFor(() => expect(cardValue('Active Workorders')).toBe('2'));
-    expect(fetchedKeys()).not.toContain('waitlist');
-    expect(screen.queryByRole('heading', { name: /waitlist/i })).not.toBeInTheDocument();
-  });
-
-  test('workorder and delivery loads identify the caller so the server redacts money', async () => {
-    renderAs(who);
-    await waitFor(() => expect(cardValue('Active Workorders')).toBe('2'));
-    for (const key of ['workorder', 'delivery']) {
-      const [, init] = callFor(key);
-      expect(init.headers['X-User-Id']).toBe(who.id);
+    await screen.findByTestId('workshop-home');
+    for (const key of ['waitlist', 'workorder', 'delivery', 'products', 'collections']) {
+      expect(fetchedKeys()).not.toContain(key);
     }
   });
 
-  test('cards do not link to pages a workshop login cannot open', async () => {
+  test('quick links only go to pages this login can open', async () => {
     renderAs(who);
-    await waitFor(() => expect(cardValue('Active Workorders')).toBe('2'));
-    // Products (G17) and Collections (G24) are blocked for every workshop login.
-    expect(card('Total Products')).not.toHaveClass('cursor-pointer');
-    expect(card('Collections This Week')).not.toHaveClass('cursor-pointer');
-    // Current Workorders and — view-only since G24 — the Schedule are open to technicians and
-    // the workshop role, not the kiosk (its ops entry is /workshop).
-    const opsLinked = who.id !== 'WK';
-    for (const label of ['Active Workorders', 'Deliveries Today (Booked)']) {
-      if (opsLinked) expect(card(label)).toHaveClass('cursor-pointer');
-      else expect(card(label)).not.toHaveClass('cursor-pointer');
-    }
+    const nav = within(await screen.findByRole('navigation', { name: 'Quick links' }));
+    const hrefs = nav.getAllByRole('link').map((a) => a.getAttribute('href'));
+    expect(hrefs.some((h) => /products|waitlist|customers|collections/.test(h))).toBe(false);
+    // The kiosk's ops entry is /workshop (G17/G24); technicians + the workshop role get Current
+    // Workorders and the view-only Schedule.
+    if (who.id === 'WK') expect(hrefs).toContain('/workshop');
+    else expect(hrefs).toEqual(expect.arrayContaining(['/delivery_operations', '/delivery_operations/schedule']));
   });
 });
-
 describe('G19 — a technician who also holds an office role is an office login', () => {
   test('technician + staff gets the full dashboard, waitlist included', async () => {
     renderAs({ id: 'TS', name: 'Tech Staff', access: 'technician', roles: ['technician', 'staff'] });
@@ -193,7 +178,7 @@ describe('G19 — one failing source only hides its own numbers', () => {
 
   test('a failing workorder load says so instead of showing 0', async () => {
     global.fetch = mockFetch({ fail: ['workorder'] });
-    renderAs(TECHNICIAN);
+    renderAs(STAFF);
     await waitFor(() => expect(cardValue('Active Workorders')).toMatch(/not available/i));
     expect(cardValue('Total Products')).toBe('3');
     expect(cardValue('Deliveries Today (Booked)')).toBe('1');
@@ -210,7 +195,7 @@ describe('G19 — one failing source only hides its own numbers', () => {
 
   test('a failing collections load only hides the collection cards', async () => {
     global.fetch = mockFetch({ fail: ['collections'] });
-    renderAs(TECHNICIAN);
+    renderAs(STAFF);
     await waitFor(() => expect(cardValue('Collections This Week')).toMatch(/not available/i));
     expect(cardValue('Active Workorders')).toBe('2');
   });

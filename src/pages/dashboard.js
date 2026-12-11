@@ -5,6 +5,7 @@ import { getRoles } from '../utils/auth';
 import { currentUserIsWorkshop, identityHeaders } from '../utils/workshopAccess';
 import { buildNavItems } from '../utils/nav';
 import { MobileNavButton, MobileNavDrawer, NavList } from '../components/PortalNav';
+import WorkshopHome from '../components/WorkshopHome';
 
 /** Small inline bar chart (no external deps) */
 function BarChart({ data = [], onBarClick }) {
@@ -135,6 +136,8 @@ export default function Dashboard() {
   }, [navigate]);
 
   useEffect(() => {
+    // Workshop phone home (owner, 11 Dec 2026): workshop logins get quick links, not the numbers.
+    if (isWorkshop) return undefined;
     let alive = true;
     let toastId;
     const fetchData = async () => {
@@ -173,7 +176,7 @@ export default function Dashboard() {
       alive = false;
       if (toastId) toast.dismiss(toastId);
     };
-  }, []);
+  }, [isWorkshop]);
 
   if (loading) {
     return (
@@ -314,6 +317,10 @@ export default function Dashboard() {
         </header>
 
         <main className="flex-1 p-4 md:p-6 overflow-auto">
+          {isWorkshop ? (
+            <WorkshopHome user={user} navItems={navItems} onLogout={handleLogout} />
+          ) : (
+          <>
           {/* G19: stock numbers for everyone; the waitlist cards (customer contact) are never
               shown to workshop logins (technician / workshop / the WK kiosk — G17). */}
           <div className="bg-white p-6 rounded shadow-md">
@@ -410,6 +417,8 @@ export default function Dashboard() {
               </div>
             </div>
           </div>
+          </>
+          )}
         </main>
       </div>
     </div>
