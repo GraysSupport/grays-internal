@@ -4,10 +4,11 @@
 // to make it active. Nothing applies automatically.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import DeliveryTabs from '../../components/DeliveryTabs';
+import BackButton from '../../components/backbutton';
+import HomeButton from '../../components/homebutton';
 import { authHeaders, getRoles, hasAnyRole } from '../../utils/auth';
 import { endExpiredSession } from '../../utils/session';
-import { formatAud } from './quote';
+import { formatAud } from './index';
 
 const BRAND_RED = '#B50B1D';
 const MODES = ['fixed', 'guide', 'quote'];
@@ -154,10 +155,14 @@ export default function DeliveryRatesPage() {
 
   return (
     <div className="flex min-h-screen flex-col bg-gray-50 text-gray-900">
-      <header className="border-b bg-white">
-        <div className="px-4 py-4">
+      <div className="fixed top-4 left-6 z-50 flex gap-2">
+        <HomeButton />
+        <BackButton />
+      </div>
+      <header className="border-b bg-white max-sm:pt-16">
+        <div className="px-4 py-4 text-center">
           <h1 className="text-2xl font-semibold tracking-tight">Delivery rates</h1>
-          <p className="text-sm text-gray-700">Superadmin only. Changes are saved as a draft and only go live when a superadmin approves them. <Link to="/delivery_operations/quote" className="underline">Back to the quote calculator</Link></p>
+          <p className="text-sm text-gray-700">Superadmin only. Changes are saved as a draft and only go live when a superadmin approves them. <Link to="/delivery-quote" className="underline">Back to the quote calculator</Link></p>
         </div>
       </header>
       <main className="w-full flex-1 space-y-4 p-4">
@@ -198,7 +203,6 @@ export default function DeliveryRatesPage() {
           </section>
         ))}
       </main>
-      <DeliveryTabs />
     </div>
   );
 }
