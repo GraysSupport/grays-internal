@@ -336,6 +336,16 @@ export default function Dashboard() {
                   Director&apos;s View
                 </button>
               )}
+              {/* S1/S2 texting pilot: superadmin only, and only when REACT_APP_FEATURE_SMS_PILOT=true. */}
+              {isSuperadmin && process.env.REACT_APP_FEATURE_SMS_PILOT === 'true' && (
+                <button
+                  type="button"
+                  onClick={() => navigate('/texting')}
+                  className="rounded border border-[#B50B1D] px-4 py-2 text-sm font-semibold text-[#B50B1D] hover:bg-red-50"
+                >
+                  Texting (pilot)
+                </button>
+              )}
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {analyticsCard('Total Products', shown('products', totalProducts), '', officeLink(() => navigate('/products')))}

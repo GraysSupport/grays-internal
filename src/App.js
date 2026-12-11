@@ -45,6 +45,7 @@ import ScanPage from './pages/scan';
 import LotTrackerPage from './pages/lot-tracker';
 import TechChecklistPage from './pages/tech-checklist';
 import DirectorPage from './pages/director';
+import TextingPage from './pages/texting';
 import { isPodiumEnabled } from './utils/featureFlags';
 import { refreshTokenIfDue } from './utils/apiAuth';
 
@@ -127,6 +128,7 @@ function App() {
         <Route path="/lot-tracker" element={<LotTrackerPage />} />
         <Route path="/tech-checklist" element={<TechChecklistPage />} />
         <Route path="/director" element={<DirectorPage />} />
+        <Route path="/texting" element={<TextingPage />} />
         <Route path="/register" element={<Register />} />
         <Route path="/dashboard" element={<Dashboard />} />
         <Route path="/settings" element={<Settings />} />
