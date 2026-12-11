@@ -133,8 +133,15 @@ function recordingDb() {
   const db = { sql: [], release() {}, async query(t) { db.sql.push(String(t).replace(/\s+/g, ' ').trim()); return { rows: [], rowCount: 0 }; } };
   return db;
 }
+// P29 (10 Dec 2026): the workorder hard DELETE route is removed — Cancel is the only way. Nobody,
+// superadmin included, can delete a workorder: 405, nothing deleted.
+for (const who of [['GA', ['admin']], ['GS', ['superadmin']]]) {
+  const db = recordingDb();
+  const res = fakeRes();
+  await workorderHandler(req({ method: 'DELETE', query: { id: '41' }, headers: { authorization: bearer(...who), 'x-user-id': who[0] } }), res, [], { getClient: async () => db });
+  check(`P29: ${who[1][0]} cannot delete a workorder (405), nothing deleted`, res.statusCode === 405 && !db.sql.some((q) => /^DELETE FROM/i.test(q)), `${res.statusCode} ${JSON.stringify(res.body)}`);
+}
 const deletes = [
-  ['workorder', (r, s, d) => workorderHandler(r, s, [], d), { id: '41' }],
   ['delivery', (r, s, d) => deliveryHandler(r, s, [], d), { id: '7' }],
   ['collection', (r, s, d) => collectionsHandler(r, s, [], d), { id: '3' }],
 ];
@@ -145,9 +152,8 @@ for (const [label, h, query] of deletes) {
   check(`admin cannot delete a ${label} (403), nothing deleted`, res.statusCode === 403 && !db.sql.some((q) => /^DELETE FROM/i.test(q)), `${res.statusCode} ${JSON.stringify(res.body)}`);
 }
 for (const [label, h, query, table] of [
-  ['workorder', deletes[0][1], { id: '41' }, 'workorder'],
-  ['delivery', deletes[1][1], { id: '7' }, 'delivery'],
-  ['collection', deletes[2][1], { id: '3' }, 'collections'],
+  ['delivery', deletes[0][1], { id: '7' }, 'delivery'],
+  ['collection', deletes[1][1], { id: '3' }, 'collections'],
 ]) {
   const db = recordingDb();
   const res = fakeRes();
