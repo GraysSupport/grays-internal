@@ -56,7 +56,11 @@ console.log('\n5+ items, uncategorised, installation');
 {
   const five = P.priceQuote({ zone: MELB, items: [item('Bike', 0.8, 5, 'spin')], tiers: TIERS });
   // 309 × 0.8 × (1 + 0.6 + 0.3 + 0.3 + 0.3) = 618 → 619
-  check('5 items → quote on request with a guide (extra items at 30%)', five.mode === 'quote' && five.total === null && five.guide === 619 && five.flags.includes('five_plus') && /logistics to confirm/i.test(five.message), JSON.stringify(five));
+  check('5 items → still priced, extra items at 30% (owner, 11 Dec 2026)', five.mode === 'fixed' && five.total === 619 && five.guide === null && five.flags.includes('five_plus'), JSON.stringify(five));
+  check('… with the "may be inaccurate — quote separately to confirm" warning', /Quotes for 5 or more items may be inaccurate — please quote separately to confirm\./.test(five.message), five.message);
+  check('… and the copy text never states it as a firm price', /an estimate for this many items; our logistics team will confirm/.test(P.quoteText(five)) && /\$619/.test(P.quoteText(five)));
+  const tm5 = P.priceQuote({ zone: MELB, items: [item('Treadmill', 1, 5, 'treadmills')], tiers: TIERS });
+  check('5 treadmills, Melbourne Metro → 309 × (1 + 0.6 + 0.3 × 3) = 772.50 → $769', tm5.mode === 'fixed' && tm5.total === 769 && tm5.lines.map((l) => l.share).join() === '1,0.6,0.3,0.3,0.3', JSON.stringify(tm5));
   const four = P.priceQuote({ zone: MELB, items: [item('Bike', 0.8, 4, 'spin')], tiers: TIERS });
   check('4 items still priced (max_items 4)', four.mode === 'fixed' && four.total === P.roundToNine(309 * 0.8 * 2.2));
   const unc = P.priceQuote({ zone: MELB, items: [item('Mystery', null, 1, null)], tiers: TIERS });
@@ -67,7 +71,7 @@ console.log('\n5+ items, uncategorised, installation');
   check('no items → error, no price', none.mode === 'error' && none.total === null);
   check('never offers free delivery or reads a workorder', !/free/i.test(JSON.stringify(inst)));
   const g5 = P.priceQuote({ zone: NSWR, items: [item('Bike', 0.8, 5, 'spin')], tiers: TIERS });
-  check('guide zone + 5 items → quote on request with a guide', g5.mode === 'quote' && g5.total === null && g5.guide === P.roundToNine(599 * 0.8 * 2.5) && g5.flags.includes('five_plus'));
+  check('guide zone + 5 items → guide price + the 5+ warning', g5.mode === 'guide' && g5.total === P.roundToNine(599 * 0.8 * 2.5) && g5.flags.includes('five_plus') && /logistics to confirm/.test(g5.message) && /may be inaccurate/.test(g5.message));
   const big = P.priceQuote({ zone: MELB, items: [item('Plate', 0.5, 1000000, 'small-accessories')], tiers: TIERS });
   check('absurd quantity → error, no huge array', big.mode === 'error' && /Too many items/.test(big.message));
   check('error quote text says what to do + phone', /Too many items/.test(P.quoteText(big)) && /1300 769 556/.test(P.quoteText(big)));
