@@ -1,17 +1,24 @@
 import { useEffect, useState } from 'react';
+import { CONDITION_OPTIONS } from '../utils/productCondition'; // P34
+
+// P34: a product loaded before database update 0020 has no `condition` key — then the field is
+// hidden and never sent. On create, and once 0020 is applied, it shows ('' = not set).
+const withCondition = (v) => (v && v.condition === null ? { ...v, condition: '' } : v);
 
 export default function ProductForm({ initialValues, onSubmit, submitLabel = 'Save' }) {
-  const [form, setForm] = useState(initialValues || {
+  const [form, setForm] = useState(withCondition(initialValues) || {
     sku: '',
     brand: '',
     name: '',
     stock: '',
     price: '',
+    condition: '',
   });
+  const showCondition = !initialValues || Object.prototype.hasOwnProperty.call(initialValues, 'condition');
   const [brands, setBrands] = useState([]);
 
   useEffect(() => {
-    if (initialValues) setForm(initialValues);
+    if (initialValues) setForm(withCondition(initialValues));
   }, [initialValues]);
 
   useEffect(() => {
@@ -89,6 +96,23 @@ export default function ProductForm({ initialValues, onSubmit, submitLabel = 'Sa
         className="w-full px-3 py-2 border rounded"
         required
       />
+      {showCondition && (
+        <div>
+          <label htmlFor="product-condition" className="mb-1 block text-sm font-semibold text-gray-900">Condition</label>
+          <select
+            id="product-condition"
+            name="condition"
+            value={form.condition ?? ''}
+            onChange={handleChange}
+            className="w-full px-3 py-2 border rounded"
+          >
+            <option value="">Not set</option>
+            {CONDITION_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>{o.value} — {o.label}</option>
+            ))}
+          </select>
+        </div>
+      )}
       <button
         type="submit"
         className="bg-blue-500 text-white w-full py-2 rounded hover:bg-blue-600"

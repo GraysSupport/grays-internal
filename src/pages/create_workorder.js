@@ -5,6 +5,7 @@ import BackButton from '../components/backbutton';
 import HomeButton from '../components/homebutton';
 import CreateCustomerModal from '../components/CreateCustomerModal';
 import { blockWorkshop } from '../components/WorkshopBlocked';
+import { conditionForPickedProduct } from '../utils/productCondition'; // P34
 
 const DELIVERY_STATES = ['VIC', 'NSW', 'ACT', 'TAS', 'QLD', 'WA', 'SA', 'NT'];
 const LEAD_OPTIONS = ['1 Week', '2 Weeks', '3 Weeks', '4 Weeks', '5 Weeks'];
@@ -204,7 +205,8 @@ function CreateWorkorderPage() {
     try {
       // Normalize and keep rows that have content OR are explicitly custom
       const cleanedItems = form.items
-        .map((it) => ({
+        // P34: condition_prefilled is screen-only state — never sent.
+        .map(({ condition_prefilled: _prefilled, ...it }) => ({
           ...it,
           quantity: it.quantity === '' ? null : Number(it.quantity),
         }))
@@ -564,6 +566,11 @@ function CreateWorkorderPage() {
                                   onMouseDown={() => {
                                     updateItem(index, 'product_id', p.sku);
                                     updateItem(index, 'is_custom', false);
+                                    // P34: pre-fill the line's condition from the product (still editable);
+                                    // a product with no condition leaves the line as it was.
+                                    const picked = conditionForPickedProduct(p, item.condition, item.condition_prefilled);
+                                    updateItem(index, 'condition', picked.condition);
+                                    updateItem(index, 'condition_prefilled', picked.prefilled);
                                     setOpenProductDropdownIdx(null);
                                     setProductSearch((s) => ({ ...s, [index]: '' }));
                                   }}
@@ -649,7 +656,10 @@ function CreateWorkorderPage() {
                     <select
                       className="border p-2 rounded"
                       value={item.condition}
-                      onChange={(e) => updateItem(index, 'condition', e.target.value)}
+                      onChange={(e) => {
+                        updateItem(index, 'condition', e.target.value);
+                        updateItem(index, 'condition_prefilled', false); // P34: chosen by hand — keep it
+                      }}
                     >
                       <option value="" disabled>Select Condition</option>
                       <option value="New">New</option>
