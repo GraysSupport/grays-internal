@@ -14,7 +14,11 @@ jest.mock('react-hot-toast', () => ({
 // The real panel talks to /api/evidence; here it only needs to show which item it opened for.
 jest.mock('../DispatchEvidencePanel', () => ({
   __esModule: true,
-  default: ({ workorderId, itemId }) => <div data-testid="evidence-panel">evidence WO {workorderId} item {itemId}</div>,
+  default: ({ workorderId, itemId, onBusyChange }) => (
+    <div data-testid="evidence-panel">evidence WO {workorderId} item {itemId}
+      <button type="button" onClick={() => onBusyChange?.(true)}>start upload</button>
+    </div>
+  ),
   DispatchEvidenceButton: ({ workorderId, label }) => <button type="button">{label} WO {workorderId}</button>,
 }));
 jest.mock('../CameraBarcodeScanner', () => ({
@@ -166,4 +170,37 @@ test('a wrong-model refusal from the server is explained', async () => {
   fireEvent.click(await screen.findByRole('button', { name: /Invoice 19600/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Assign L00012 to invoice 19600' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Wrong model: the lot is LIF-95T, the item is LIF-97T.');
+});
+
+test('a slow earlier search never replaces a newer one', async () => {
+  login(TECH);
+  let releaseInvoice;
+  global.fetch = jest.fn((url) => {
+    const u = String(url);
+    if (u.includes('q=19545')) return new Promise((r) => { releaseInvoice = () => r({ ok: true, status: 200, json: async () => INVOICE }); });
+    return Promise.resolve({ ok: true, status: 200, json: async () => ASSIGNED });
+  });
+  renderHome();
+  searchFor('19545');
+  searchFor('L00012');
+  expect(await screen.findByTestId('evidence-panel')).toBeTruthy();
+  releaseInvoice();
+  await new Promise((r) => setTimeout(r, 0));
+  expect(screen.queryByText('Invoice 19545')).toBeNull();
+  expect(screen.getByTestId('evidence-panel')).toBeTruthy();
+});
+
+test('a new search while uploads run asks first, and staying keeps the uploads', async () => {
+  lotState = ASSIGNED;
+  login(TECH);
+  const confirm = jest.spyOn(window, 'confirm').mockReturnValue(false);
+  renderHome();
+  searchFor('L00012');
+  fireEvent.click(await screen.findByRole('button', { name: 'start upload' }));
+  const before = findCalls().length;
+  searchFor('19545');
+  expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/Uploads are still running/));
+  expect(findCalls()).toHaveLength(before);
+  expect(screen.getByTestId('evidence-panel')).toBeTruthy();
+  confirm.mockRestore();
 });

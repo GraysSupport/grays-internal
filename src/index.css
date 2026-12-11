@@ -3,12 +3,13 @@
 @tailwind utilities;
 /* iPhone home-indicator clearance (owner, 11 Dec 2026): the bottom tab bars on Delivery
    Operations sat right on the iOS swipe-to-switch-apps strip, so a sideways swipe through the
-   tabs often switched app instead. Phones get extra room under the bar; larger screens keep it
-   tight. env() is 0 unless the browser reports a safe area. */
+   tabs often switched app instead. Touch screens (phones in either orientation, iPads) get extra room
+   under the bar; mouse-and-keyboard screens keep it tight. env() is 0 unless the browser reports a
+   safe area. */
 .safe-bottom-bar {
   padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 1.75rem);
 }
-@media (min-width: 768px) {
+@media (min-width: 768px) and (pointer: fine) {
   .safe-bottom-bar {
     padding-bottom: env(safe-area-inset-bottom, 0px);
   }

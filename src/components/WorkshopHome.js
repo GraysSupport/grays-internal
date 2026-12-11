@@ -137,7 +137,7 @@ function AssignLot({ found, onAssigned }) {
   );
 }
 
-function LotResult({ found, onAssigned }) {
+function LotResult({ found, onAssigned, onBusyChange }) {
   const { lot } = found;
   return (
     <div className="rounded-xl border bg-white p-4 shadow-sm">
@@ -156,7 +156,7 @@ function LotResult({ found, onAssigned }) {
             {lot.item_status && <StatusChip>{lot.item_status}</StatusChip>}
             <Link to={`/delivery_operations/workorder/${lot.workorder_id}`} className="text-blue-700 underline">Open workorder</Link>
           </div>
-          <DispatchEvidencePanel workorderId={lot.workorder_id} itemId={lot.workorder_items_id} />
+          <DispatchEvidencePanel workorderId={lot.workorder_id} itemId={lot.workorder_items_id} onBusyChange={onBusyChange} />
         </>
       ) : (
         <AssignLot found={found} onAssigned={onAssigned} />
@@ -213,34 +213,46 @@ export default function WorkshopHome({ user, navItems, onLogout }) {
   const [found, setFound] = useState(null);
   const [searched, setSearched] = useState('');
   const inputRef = useRef(null);
+  // Only the latest search may change the screen (a slow reply must not replace a newer one).
+  const latest = useRef(0);
+  // The lot's evidence panel is uploading: a new search would unmount it and cancel the uploads.
+  const uploading = useRef(false);
+  const setUploading = useCallback((b) => { uploading.current = !!b; }, []);
   const links = workshopLinks({ user, navItems });
 
+  const okToReplace = useCallback(() => !uploading.current
+    || window.confirm('Uploads are still running — start a new search? They will be cancelled.'), []);
+
   const search = useCallback(async (raw) => {
+    const id = ++latest.current;
     const kind = classifyQuery(raw);
+    uploading.current = false;
     setFound(null);
-    if (!kind.kind) { setError(WORKSHOP_FIND_ERROR); return; }
+    if (!kind.kind) { setLoading(false); setError(WORKSHOP_FIND_ERROR); return; }
     setError('');
     setLoading(true);
     setSearched(raw);
     try {
       const res = await fetch(`/api/lots?resource=workshop-find&q=${encodeURIComponent(String(raw).trim())}`, { headers: authHeaders() });
       const data = await res.json().catch(() => ({}));
+      if (id !== latest.current) return;
       if (res.status === 401) { endExpiredSession(navigate); return; }
       if (!res.ok) { setError(data?.error || `Search failed (HTTP ${res.status})`); return; }
       setFound(data);
     } catch {
-      setError(NO_CONNECTION);
+      if (id === latest.current) setError(NO_CONNECTION);
     } finally {
-      setLoading(false);
+      if (id === latest.current) setLoading(false);
     }
   }, [navigate]);
 
   const onScan = useCallback((text) => {
     setCamera(false);
     const value = String(text || '').trim();
+    if (!okToReplace()) return;
     setQ(value);
     search(value);
-  }, [search]);
+  }, [search, okToReplace]);
 
   return (
     <div className="mx-auto w-full max-w-xl space-y-5" data-testid="workshop-home">
@@ -257,7 +269,7 @@ export default function WorkshopHome({ user, navItems, onLogout }) {
         </button>
         <form
           className="mt-3 flex gap-2"
-          onSubmit={(e) => { e.preventDefault(); inputRef.current?.blur(); search(q); }}
+          onSubmit={(e) => { e.preventDefault(); if (!okToReplace()) return; inputRef.current?.blur(); search(q); }}
           role="search"
         >
           <label htmlFor="wh-q" className="sr-only">Lot number or invoice number</label>
@@ -286,7 +298,7 @@ export default function WorkshopHome({ user, navItems, onLogout }) {
         <section aria-label="Search result" aria-live="polite">
           {loading && <p className="text-gray-600">Looking up…</p>}
           {!loading && error && <p className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800" role="alert">{error}</p>}
-          {!loading && found?.kind === 'lot' && <LotResult key={found.lot.lot_id} found={found} onAssigned={() => search(searched)} />}
+          {!loading && found?.kind === 'lot' && <LotResult key={found.lot.lot_id} found={found} onAssigned={() => search(searched)} onBusyChange={setUploading} />}
           {!loading && found?.kind === 'invoice' && <InvoiceResult found={found} />}
         </section>
       )}
