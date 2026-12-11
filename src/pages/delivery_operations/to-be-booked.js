@@ -778,6 +778,9 @@ function ToBeBookedDeliveriesPage() {
           ))}
         </select>
         {row.delivery_type === 'Standard + Installation' && (
+          // P37c (D9): record what installation actually cost us, so installation can be priced later.
+          <label className="flex items-center gap-1 text-[11px] font-medium text-gray-700">
+          Install cost (ours)
           <CompactMoneyInput
             widthClass="w-24"
             value={inst ?? ''}
@@ -789,6 +792,7 @@ function ToBeBookedDeliveriesPage() {
             }}
             disabled={busy}
           />
+          </label>
         )}
         <div className="flex flex-wrap gap-2">
           <label className="inline-flex items-center gap-1 text-[11px] text-gray-600">

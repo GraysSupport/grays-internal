@@ -913,7 +913,16 @@ function DeliverySchedulePage() {
                           <td className="px-3 py-2 text-sm"><DateCell row={row} /></td>
                           <td className="px-3 py-2 text-sm"><NotesCell row={row} /></td>
                           <td className="px-3 py-2 text-sm"><MoneyCell row={row} field="delivery_charged" /></td>
-                          <td className="px-3 py-2 text-sm"><MoneyCell row={row} field="delivery_quoted" /></td>
+                          <td className="px-3 py-2 text-sm">
+                            <MoneyCell row={row} field="delivery_quoted" />
+                            {/* P37c (D9): our installation cost, recorded for Standard + Installation jobs. */}
+                            {row.delivery_type === 'Standard + Installation' && (
+                              <label className="mt-1 flex flex-col text-[11px] font-medium text-gray-700" {...stopRowNav}>
+                                Install cost (ours)
+                                <MoneyCell row={row} field="installation_cost" />
+                              </label>
+                            )}
+                          </td>
                           <td className="px-3 py-2 text-sm">{fmtMoney(margin)}</td>
                           <td className="px-3 py-2 text-sm"><StatusCell row={row} /></td>
                         </>
