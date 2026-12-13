@@ -6,6 +6,7 @@ import DeliveryTabs from '../../components/DeliveryTabs';
 import { currentUserIsWorkshop, identityHeaders } from '../../utils/workshopAccess';
 import { websiteStockSummary } from '../../utils/websiteStock'; // G25 increment 2
 import EcomAutoTickedPopup from '../../components/EcomAutoTickedPopup'; // GS one-time popup (26 Nov 2026)
+import ToBeBookedPopup from '../../components/ToBeBookedPopup'; // P43 (superadmin + logistics)
 import { ecomPopupRows } from '../../utils/ecomPopup'; // P19
 
 function formatDate(iso) {
@@ -539,6 +540,10 @@ export default function ActiveWorkordersPage() {
       {/* Owner, 26 Nov 2026: one-time GS popup — workorders the website update ticked by itself. */}
       {/* Shown after the "Ecommerce checks pending" popup is closed, so two never stack. */}
       {isGS && cancelledLoaded && !(showEcomPopup && ecommerceUnchecked.length > 0) && <EcomAutoTickedPopup onOpen={(id) => navigate(`./workorder/${id}`)} />}
+
+      {/* P43: one-time "Recently completed — to be booked" popup (superadmin + logistics; per user).
+          GS already has the ecommerce popups here, so GS gets it on the To Be Booked tab instead. */}
+      {!isGS && !isWorkshop && <ToBeBookedPopup onOpen={(d) => navigate(`./workorder/${d.workorder_id}`)} />}
 
       {/* ✅ GS popup for ecommerce=false */}
       {isGS && showEcomPopup && ecommerceUnchecked.length > 0 && (
