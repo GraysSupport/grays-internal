@@ -79,7 +79,7 @@ describe('journey view', () => {
     login(['superadmin']);
     installFetch({ journey: JOURNEY('Void') });
     renderPage('/lot-tracker?lot=L00001');
-    const btn = await screen.findByRole('button', { name: 'Print label for L00001' });
+    const btn = await screen.findByRole('button', { name: /Void lot L00001, can.t be printed/ });
     expect(btn).toBeDisabled();
     expect(btn).toHaveTextContent('Void lot');
     fireEvent.click(btn);
@@ -95,7 +95,7 @@ describe('search results', () => {
     search('treadmill');
     fireEvent.click(await screen.findByRole('button', { name: 'Print label for L00003' }));
     expect(printLotLabels).toHaveBeenCalledWith([{ lot_number: 'L00003', product_sku: 'BEN1', product_name: 'Flat Bench' }]);
-    expect(screen.getByRole('button', { name: 'Print label for L00002' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Void lot L00002/ })).toBeDisabled();
   });
   test('"Print all shown" prints every ticked printable lot; tick boxes default on (Void off + disabled)', async () => {
     login(['admin']);
@@ -132,6 +132,26 @@ describe('search results', () => {
     search('treadmill');
     fireEvent.click(await screen.findByRole('button', { name: /^L00003/ }));
     expect(await screen.findByRole('heading', { name: 'L00001' })).toBeInTheDocument(); // the fake journey
+    expect(String(global.fetch.mock.calls.at(-1)[0])).toMatch(/lot_number=L00003$/);
+  });
+  test('a new search ticks every printable lot again', async () => {
+    login(['admin']);
+    installFetch();
+    renderPage('/lot-tracker');
+    search('treadmill');
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select L00001' }));
+    expect(screen.getByRole('checkbox', { name: 'Select L00001' })).not.toBeChecked();
+    search('bench');
+    await screen.findByText(/Lots matching “bench”/);
+    expect(screen.getByRole('checkbox', { name: 'Select L00001' })).toBeChecked();
+  });
+  test('no results → no "Print all shown"', async () => {
+    login(['admin']);
+    installFetch({ results: [] });
+    renderPage('/lot-tracker');
+    search('nothing');
+    await screen.findByText(/No lots match/);
+    expect(screen.queryByRole('button', { name: /print all shown/i })).toBeNull();
   });
 });
 

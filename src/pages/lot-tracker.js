@@ -60,10 +60,10 @@ function PrintLabelButton({ lot, label, small = false }) {
   return (
     <button
       type="button"
-      aria-label={`Print label for ${lot.lot_number}`}
+      aria-label={printable ? `Print label for ${lot.lot_number}` : `Void lot ${lot.lot_number}, can’t be printed`}
       disabled={!printable}
       onClick={() => { if (printable) printLotLabels([label]); }}
-      className={`shrink-0 rounded-md border bg-white font-medium hover:bg-gray-50 disabled:cursor-not-allowed disabled:text-gray-500 disabled:hover:bg-white ${small ? 'px-2 py-1 text-xs' : 'px-3 py-1.5 text-sm'}`}
+      className={`shrink-0 rounded-md border bg-white font-medium hover:bg-gray-50 disabled:cursor-not-allowed disabled:text-gray-500 disabled:hover:bg-white ${small ? 'min-h-[32px] px-2 py-1 text-xs' : 'px-3 py-1.5 text-sm'}`}
       title={printable ? 'Print the 80 × 50 mm lot sticker' : 'Void lots can’t be printed'}
     >
       {printable ? 'Print label' : 'Void lot'}
@@ -255,17 +255,18 @@ export default function LotTrackerPage() {
   const [camera, setCamera] = useState(false);
   const [view, setView] = useState(null); // { journey } | { results, q } | { notFound } | { error }
   // P44: which search results are ticked for "Print all shown" — every printable one by default.
-  // Kept per result list, so a new search starts with everything printable ticked again.
+  // Kept per lookup (each search makes a new `view`), so a new search starts with everything
+  // printable ticked again — even if the server's list happens to be identical.
   const results = view?.results;
   const [tickState, setTickState] = useState({ for: null, set: new Set() });
   const ticked = useMemo(() => (
-    tickState.for === results ? tickState.set : new Set((results || []).filter(isPrintableLot).map((r) => r.lot_number))
-  ), [tickState, results]);
+    tickState.for === view ? tickState.set : new Set((results || []).filter(isPrintableLot).map((r) => r.lot_number))
+  ), [tickState, view, results]);
   const toggleTick = useCallback((lotNumber) => {
     const next = new Set(ticked);
     if (next.has(lotNumber)) next.delete(lotNumber); else next.add(lotNumber);
-    setTickState({ for: results, set: next });
-  }, [ticked, results]);
+    setTickState({ for: view, set: next });
+  }, [ticked, view]);
   const toPrint = useMemo(() => labelsToPrint(results, ticked), [results, ticked]);
   const inputRef = useRef(null);
   const latestRef = useRef(0); // only the most recent lookup may update the screen
@@ -415,14 +416,17 @@ export default function LotTrackerPage() {
               <ul aria-label="Search results" className="mt-3 divide-y">
                 {view.results.map((r) => (
                   <li key={r.lot_number} className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      aria-label={`Select ${r.lot_number}`}
-                      className="h-4 w-4 shrink-0"
-                      checked={ticked.has(r.lot_number)}
-                      disabled={!isPrintableLot(r)}
-                      onChange={() => toggleTick(r.lot_number)}
-                    />
+                    {/* p-2 around a 20 px box → a 36 px tap target, so a miss doesn't open the journey */}
+                    <label className="shrink-0 cursor-pointer p-2">
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${r.lot_number}`}
+                        className="block h-5 w-5"
+                        checked={ticked.has(r.lot_number)}
+                        disabled={!isPrintableLot(r)}
+                        onChange={() => toggleTick(r.lot_number)}
+                      />
+                    </label>
                     <button type="button" onClick={() => setParams({ lot: r.lot_number })} className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 py-2 text-left hover:bg-gray-50">
                       <span className="font-mono font-semibold">{r.lot_number}</span>
                       <span className="min-w-0 flex-1 text-sm">{r.product_name || r.product_sku}</span>
