@@ -543,7 +543,7 @@ export default function ActiveWorkordersPage() {
 
       {/* P43: one-time "Recently completed — to be booked" popup (superadmin + logistics; per user).
           GS already has the ecommerce popups here, so GS gets it on the To Be Booked tab instead. */}
-      {!isGS && !isWorkshop && <ToBeBookedPopup onOpen={(d) => navigate(`./workorder/${d.workorder_id}`)} />}
+      {user && !isGS && !isWorkshop && <ToBeBookedPopup onOpen={(d) => navigate(`./workorder/${d.workorder_id}`)} />}
 
       {/* ✅ GS popup for ecommerce=false */}
       {isGS && showEcomPopup && ecommerceUnchecked.length > 0 && (

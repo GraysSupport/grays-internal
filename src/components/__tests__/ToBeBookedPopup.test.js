@@ -103,6 +103,25 @@ test('Close hides it for the session until something new arrives', async () => {
   expect(await screen.findByText('INV-90')).toBeInTheDocument();
 });
 
+test('Close: a delivery LEAVING the list does not re-open it', async () => {
+  mockFetch(rows);
+  const { unmount } = render(<ToBeBookedPopup onOpen={() => {}} />);
+  await screen.findByText('INV-70');
+  fireEvent.click(screen.getByRole('button', { name: /^close$/i }));
+  unmount();
+  mockFetch([rows[1]]); // INV-70 was opened / booked elsewhere
+  render(<ToBeBookedPopup onOpen={() => {}} />);
+  await waitFor(() => expect(global.fetch).toHaveBeenCalled());
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+test('suppressed (booking-text panel open) → waits', async () => {
+  mockFetch(rows);
+  render(<ToBeBookedPopup onOpen={() => {}} suppressed />);
+  await waitFor(() => expect(global.fetch).toHaveBeenCalled());
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
 test('helpers', () => {
   expect(popupSignature([{ delivery_id: 9 }, { delivery_id: 2 }])).toBe('2,9');
   expect(formatPlace({ delivery_suburb: null, delivery_state: 'VIC' })).toBe('VIC');

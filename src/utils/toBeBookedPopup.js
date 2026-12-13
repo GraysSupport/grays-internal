@@ -26,15 +26,26 @@ export async function markToBeBookedSeen({ deliveryId, workorderId } = {}) {
   }
 }
 
-/** The set of rows the user closed the popup on, so switching pages doesn't re-pop the same list. */
+/** The deliveries showing when the user pressed Close (this browser session). */
 export function popupSignature(rows) {
   return (rows || []).map((r) => r.delivery_id).sort((a, b) => a - b).join(',');
 }
+function dismissedIds() {
+  try {
+    const raw = sessionStorage.getItem(DISMISS_KEY) || '';
+    return new Set(raw.split(',').filter(Boolean).map(Number));
+  } catch { return new Set(); }
+}
+/** Closed → stays closed until a delivery arrives that wasn't showing then (one leaving doesn't count). */
 export function wasDismissed(rows) {
-  try { return sessionStorage.getItem(DISMISS_KEY) === popupSignature(rows); } catch { return false; }
+  const seen = dismissedIds();
+  if (!seen.size) return false;
+  return (rows || []).every((r) => seen.has(Number(r.delivery_id)));
 }
 export function rememberDismissed(rows) {
-  try { sessionStorage.setItem(DISMISS_KEY, popupSignature(rows)); } catch { /* private mode */ }
+  const ids = dismissedIds();
+  for (const r of rows || []) ids.add(Number(r.delivery_id));
+  try { sessionStorage.setItem(DISMISS_KEY, [...ids].sort((a, b) => a - b).join(',')); } catch { /* private mode */ }
 }
 
 export function formatItems(items) {

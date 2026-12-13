@@ -113,6 +113,8 @@ console.log('seen is per user');
   check('no id → 400', !bad.ok && bad.status === 400);
   const bad2 = await markToBeBookedSeen(db, 'NB', { deliveryId: 'abc' });
   check('bad id → 400', !bad2.ok && bad2.status === 400);
+  const big = await markToBeBookedSeen(db, 'NB', { deliveryId: 1e12 });
+  check('id beyond the Postgres int range → 400 (not a 500)', !big.ok && big.status === 400);
 }
 
 console.log('before the migration (42P01-safe)');

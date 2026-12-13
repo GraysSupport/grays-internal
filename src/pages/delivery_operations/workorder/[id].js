@@ -390,9 +390,8 @@ export default function WorkorderDetailPage() {
   const tbbSeenSent = useRef(null);
   useEffect(() => {
     if (!wo || wo.status !== 'Completed' || !canShowToBeBookedPopup() || tbbSeenSent.current === wo.workorder_id) return;
-    const sentFor = wo.workorder_id;
-    tbbSeenSent.current = sentFor;
-    markToBeBookedSeen({ workorderId: sentFor }).then((ok) => { if (!ok && tbbSeenSent.current === sentFor) tbbSeenSent.current = null; });
+    tbbSeenSent.current = wo.workorder_id; // once per workorder per visit (best-effort, no retry loop)
+    markToBeBookedSeen({ workorderId: wo.workorder_id });
   }, [wo]);
   // G17 (Nick, 19 Oct 2026): technicians, the workshop role and the WK kiosk see the job, not the
   // money, and may only change item status (never Canceled) and serials. The server enforces the

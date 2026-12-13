@@ -980,7 +980,7 @@ function ToBeBookedDeliveriesPage() {
       <DeliveryTabs />
 
       {/* P43: one-time "Recently completed — to be booked" popup (superadmin + logistics; per user). */}
-      <ToBeBookedPopup onOpen={(d) => navigate(`/delivery_operations/workorder/${d.workorder_id}`)} />
+      <ToBeBookedPopup suppressed={!!bookingSms} onOpen={(d) => navigate(`/delivery_operations/workorder/${d.workorder_id}`)} />
 
       {/* F8b: nothing is texted to a customer until this is answered. */}
       <BookingSmsPanel

@@ -9,7 +9,7 @@ import {
   formatItems, formatPlace, formatCompletedAt,
 } from '../utils/toBeBookedPopup';
 
-export default function ToBeBookedPopup({ onOpen }) {
+export default function ToBeBookedPopup({ onOpen, suppressed = false }) {
   const [rows, setRows] = useState([]);
   const [open, setOpen] = useState(true);
   const allowed = canShowToBeBookedPopup();
@@ -30,7 +30,8 @@ export default function ToBeBookedPopup({ onOpen }) {
     return () => { alive = false; };
   }, [allowed]);
 
-  if (!allowed || !open || rows.length === 0 || wasDismissed(rows)) return null;
+  // `suppressed`: the page has something more urgent open (e.g. the booking-text panel) — wait.
+  if (!allowed || suppressed || !open || rows.length === 0 || wasDismissed(rows)) return null;
 
   const close = () => { rememberDismissed(rows); setOpen(false); };
   const openRow = (row) => {
