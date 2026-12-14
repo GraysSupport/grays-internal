@@ -193,6 +193,6 @@ test('ProductForm submit button is Brand Red, not blue', () => {
   render(<ProductForm initialValues={{ sku: 'X', name: 'n', brand: '', stock: 1, price: 2, condition: null }} onSubmit={() => {}} submitLabel="Add Product" />);
   const btn = screen.getByRole('button', { name: 'Add Product' });
   expect(btn.className).toContain('bg-[#B50B1D]');
-  expect(btn.className).toContain('hover:bg-[#9a0918]');
+  expect(btn.className).toContain('hover:bg-[#8f0917]');
   expect(btn.className).not.toMatch(/bg-blue-/);
 });
