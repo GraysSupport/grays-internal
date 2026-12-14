@@ -52,6 +52,11 @@ console.log('planImport (pure)');
   const dup = planImport([{ code: 'RH-01', stock: '6', line: 2 }, { code: 'rh-01', stock: '9', line: 3 }], DB_ROWS);
   check('a code twice in the file → both lines flagged, neither applied', dup.duplicates.length === 1 && dup.duplicates[0].lines.join(',') === '2,3' && dup.changes.length === 0, JSON.stringify(dup));
   check('stock accepts "1,234" and "5.0"? — only plain whole numbers (5) and "1,234" (thousands) are accepted', planImport([{ code: 'RH-01', stock: '1,234', line: 2 }], DB_ROWS).changes[0]?.new === 1234 && planImport([{ code: 'RH-01', stock: '5.5', line: 2 }], DB_ROWS).invalid.length === 1);
+  const amb = planImport([{ code: 'rh-01', stock: '9', line: 2 }], [...DB_ROWS, { sku: 'X2', name: 'Other', supplier_code: 'rh-01', supplier_stock: 1 }]);
+  check('review I1: two products whose codes differ only by case → ambiguous, never applied', amb.ambiguous.length === 1 && amb.ambiguous[0].skus.join(',') === 'MSLBPL06,X2' && amb.changes.length === 0, JSON.stringify(amb));
+  check('review m: "5.0" / "5.00" (Google Sheets / LibreOffice exports) → 5', planImport([{ code: 'RH-01', stock: '5.0', line: 2 }], DB_ROWS).changes[0]?.new === 5 && planImport([{ code: 'RH-01', stock: '5.00', line: 2 }], DB_ROWS).changes[0]?.new === 5);
+  const bs = planImport([{ code: 'RH-01', stock: ' ', line: 2 }], DB_ROWS);
+  check('review m: a blank stock cell is skipped and counted on its own (never 0, never "invalid")', bs.blankStock.length === 1 && bs.invalid.length === 0 && bs.changes.length === 0);
   check('products on this supplier that the file does not mention are left alone (counted)', p.notInFile === 0 && planImport([{ code: 'RH-01', stock: '6', line: 2 }], DB_ROWS).notInFile === 2);
 }
 
@@ -70,7 +75,7 @@ function makeDb({ ready = true, logReady = true, rows = DB_ROWS } = {}) {
       if (/^(BEGIN|COMMIT|ROLLBACK)$/.test(t)) return { rows: [] };
       if (/p36:supplier-rows/.test(t)) return { rows: current.map((r) => ({ ...r })) };
       if (/^UPDATE supplier_products/i.test(t)) { st.writes.push({ t, params }); return { rows: [], rowCount: 1 }; }
-      if (/^INSERT INTO supplier_stock_log/i.test(t)) { st.logs.push(params); return { rows: [], rowCount: 1 }; }
+      if (/^INSERT INTO supplier_stock_log/i.test(t)) { if (!/'import'/.test(t)) throw new Error('log source must be import'); st.logs.push(params); return { rows: [], rowCount: 1 }; }
       if (/^(INSERT|UPDATE|DELETE)/i.test(t)) throw new Error(`unexpected write: ${t.slice(0, 60)}`);
       return { rows: [] };
     },
@@ -90,7 +95,7 @@ console.log('\nPOST ?resource=import-preview');
 {
   const { res, db } = await call('import-preview', STAFF, { supplier: 'MasterKraft', rows: FILE });
   check('preview returns the plan and writes NOTHING', res.statusCode === 200 && res.body.changes.length === 2 && db.st.writes.length === 0 && db.st.logs.length === 0, JSON.stringify(res.body));
-  check('…reads only that supplier\'s rows (supplier is a parameter)', db.st.sql.some((s) => /p36:supplier-rows/.test(s)));
+  check('…reads only that supplier\'s rows (supplier is a parameter), in a stable order', db.st.sql.some((s) => /p36:supplier-rows/.test(s) && /ORDER BY s\.sku/.test(s)));
   check('…client released', db.st.released === true);
   const canon = await call('import-preview', STAFF, { supplier: 'masterkraft', rows: FILE });
   check('supplier spelling is canonical (masterkraft → MasterKraft)', canon.res.body.supplier === 'MasterKraft');
@@ -112,11 +117,14 @@ console.log('\nPOST ?resource=import-apply');
 const EXPECTED = [{ sku: 'MSLBPL06', old: 4, new: 6 }, { sku: 'MSLBSE03', old: null, new: 2 }];
 {
   const { res, db } = await call('import-apply', STAFF, { supplier: 'MasterKraft', rows: FILE, file_name: 'mk-stock-dec.xlsx', expected: EXPECTED });
-  check('applies exactly the previewed changes, in one transaction', res.statusCode === 200 && res.body.applied === 2 && db.st.writes.length === 2 && db.st.sql.includes('BEGIN') && db.st.sql.at(-1) === 'COMMIT', JSON.stringify(res.body));
+  check('applies exactly the previewed changes, in one transaction', res.statusCode === 200 && res.body.applied === 2 && db.st.sql.includes('BEGIN') && db.st.sql.at(-1) === 'COMMIT', JSON.stringify(res.body));
+  check('review I2: ONE batched update + ONE batched log insert for the whole file (not two per row)', db.st.writes.length === 1 && db.st.logs.length === 1 && /unnest\(\$1::varchar\[\], \$2::int\[\]\)/.test(db.st.writes[0].t));
+  check('…the update carries exactly the two changed SKUs and their new stock', JSON.stringify(db.st.writes[0].params[0]) === JSON.stringify(['MSLBPL06', 'MSLBSE03']) && JSON.stringify(db.st.writes[0].params[1]) === JSON.stringify([6, 2]));
   check('…rows locked while re-checking (FOR UPDATE)', db.st.sql.some((s) => /p36:supplier-rows/.test(s) && /FOR UPDATE/.test(s)));
-  check('…supplier stock + last update stamped; product (our stock) never touched', db.st.writes.every((w) => /SET supplier_stock = \$1, last_supplier_update = now\(\)/.test(w.t)) && !db.st.sql.some((s) => /UPDATE product\b/i.test(s)));
-  check('…every change logged (sku, supplier, code, old, new, source import, file, who)', db.st.logs.length === 2 && db.st.logs.some((l) => l.includes('MSLBPL06') && l.includes(4) && l.includes(6) && l.includes('import') && l.includes('mk-stock-dec.xlsx') && l.includes('SF')));
-  check('…unknown / invalid / unchanged rows are not written', !db.st.writes.some((w) => w.params.includes('MSWBB04')));
+  check('…supplier stock + last update stamped; product (our stock) never touched', /SET supplier_stock = v\.stock, last_supplier_update = now\(\)/.test(db.st.writes[0].t) && !db.st.sql.some((s) => /UPDATE product\b/i.test(s)));
+  const lp = db.st.logs[0];
+  check('…every change logged (supplier, file, who + per row sku, code, old, new; source import)', lp[0] === 'MasterKraft' && lp[1] === 'mk-stock-dec.xlsx' && lp[2] === 'SF' && JSON.stringify(lp[3]) === JSON.stringify(['MSLBPL06', 'MSLBSE03']) && JSON.stringify(lp[5]) === JSON.stringify([4, null]) && JSON.stringify(lp[6]) === JSON.stringify([6, 2]));
+  check('…unknown / invalid / unchanged rows are not written', !db.st.writes[0].params[0].includes('MSWBB04') && !db.st.writes[0].params[0].includes('ZZ-99'));
 }
 {
   const db = makeDb();

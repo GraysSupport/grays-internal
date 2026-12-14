@@ -39,7 +39,8 @@ function readFileAs(file, kind) {
 
 function SupplierImportPanel({ suppliers, onApplied, onClose }) {
   const navigate = useNavigate();
-  const [supplier, setSupplier] = useState(suppliers[0] || 'MasterKraft');
+  // Review I3: no default — the person must choose which supplier the file is from.
+  const [supplier, setSupplier] = useState('');
   const [file, setFile] = useState(null); // { name, table, header }
   const [cols, setCols] = useState({ code: -1, stock: -1 });
   const [plan, setPlan] = useState(null);
@@ -100,12 +101,13 @@ function SupplierImportPanel({ suppliers, onApplied, onClose }) {
       </div>
       <p className="mb-2 text-gray-700">Only supplier stock changes — our warehouse stock and the website are not changed. Rows match on each product&apos;s supplier code. Nothing is saved until you press Apply. Got a PDF? Send it to Claude to turn into a spreadsheet first.</p>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        <label className="flex flex-col">Supplier
-          <input aria-label="Supplier" list="brand-new-import-suppliers" className="rounded border p-2" value={supplier} onChange={(e) => { setSupplier(e.target.value); setPlan(null); }} />
+        <label className="flex flex-col">Supplier this file is from
+          <input aria-label="Supplier this file is from" placeholder="Choose the supplier" list="brand-new-import-suppliers" className="rounded border p-2" value={supplier} onChange={(e) => { setSupplier(e.target.value); setPlan(null); }} />
           <datalist id="brand-new-import-suppliers">{['MasterKraft', ...suppliers].filter((v, i, a) => a.indexOf(v) === i).map((x) => <option key={x} value={x} />)}</datalist>
         </label>
         <label className="flex flex-col">Stock file (Excel .xlsx or CSV)
-          <input aria-label="Stock file" type="file" accept=".xlsx,.csv,.txt,.tsv,text/csv" className="rounded border bg-white p-1" onChange={(e) => pick(e.target.files?.[0])} />
+          <input aria-label="Stock file" type="file" accept=".xlsx,.csv,.txt,.tsv,text/csv" className="rounded border bg-white p-1" disabled={busy}
+            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; pick(f); }} />
         </label>
       </div>
       {file && (
@@ -140,6 +142,8 @@ function SupplierImportPanel({ suppliers, onApplied, onClose }) {
             <strong>{n} change{n === 1 ? '' : 's'}</strong> · {plan.unchanged} unchanged · {plan.unknown.length} unknown code{plan.unknown.length === 1 ? '' : 's'}
             {plan.invalid.length > 0 && ` · ${plan.invalid.length} with a stock figure that isn't a whole number`}
             {plan.duplicates.length > 0 && ` · ${plan.duplicates.length} code${plan.duplicates.length === 1 ? '' : 's'} listed twice (skipped)`}
+            {plan.blankStock?.length > 0 && ` · ${plan.blankStock.length} with no stock figure (skipped)`}
+            {plan.ambiguous?.length > 0 && ` · ${plan.ambiguous.length} code${plan.ambiguous.length === 1 ? '' : 's'} used on two products (skipped)`}
           </p>
           {plan.notInFile > 0 && <p className="mb-1 text-gray-700">{plan.notInFile} {plan.supplier} products not in the file are left as they are.</p>}
           {n > 0 && (
@@ -160,12 +164,15 @@ function SupplierImportPanel({ suppliers, onApplied, onClose }) {
           {plan.invalid.length > 0 && (
             <p className="mt-1 text-amber-800">Not a whole number: {plan.invalid.map((u) => `${u.code} = "${u.value}" (row ${u.line})`).join('; ')}</p>
           )}
+          {plan.ambiguous?.length > 0 && (
+            <p className="mt-1 text-amber-800">Same code on more than one product (fix the codes first): {plan.ambiguous.map((a) => `${a.code} → ${a.skus.join(', ')}`).join('; ')}</p>
+          )}
           {plan.duplicates.length > 0 && (
             <p className="mt-1 text-amber-800">Listed twice: {plan.duplicates.map((d) => `${d.code} (rows ${d.lines.join(', ')})`).join('; ')}</p>
           )}
           {n > 0 && (
             <button type="button" disabled={busy} onClick={apply} className="mt-2 rounded bg-[#B50B1D] px-4 py-2 font-semibold text-white hover:bg-[#8f0917] disabled:opacity-60">
-              {busy ? 'Applying…' : `Apply ${n} change${n === 1 ? '' : 's'}`}
+              {busy ? 'Applying…' : `Apply ${n} change${n === 1 ? '' : 's'} to ${plan.supplier}`}
             </button>
           )}
         </div>

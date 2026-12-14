@@ -36,6 +36,9 @@ async function browserInflateRaw(u8) {
 
 /** The zip's files: name → { method, offset, size } (central directory). */
 function zipEntries(view) {
+  try { return zipEntriesUnsafe(view); } catch (e) { throw e?.message?.startsWith('This') ? e : notXlsx(); } // review m: zip64 / damaged → friendly
+}
+function zipEntriesUnsafe(view) {
   let eocd = -1;
   for (let i = view.byteLength - 22; i >= Math.max(0, view.byteLength - 65557); i -= 1) {
     if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
@@ -85,7 +88,9 @@ export async function readXlsx(buffer, { inflateRaw = browserInflateRaw } = {}) 
   const view = new DataView(buffer);
   if (view.byteLength < 22) throw notXlsx();
   const files = zipEntries(view);
-  const get = async (name) => (files.has(name) ? readEntry(view, files.get(name), inflateRaw) : null);
+  // Review m: part names are matched ignoring case (some writers capitalise them differently).
+  const lower = new Map([...files.keys()].map((k) => [k.toLowerCase(), k]));
+  const get = async (name) => { const k = lower.get(String(name).toLowerCase()); return k ? readEntry(view, files.get(k), inflateRaw) : null; };
   let sheetPath = 'xl/worksheets/sheet1.xml';
   const wb = await get('xl/workbook.xml');
   const rels = await get('xl/_rels/workbook.xml.rels');
@@ -98,7 +103,13 @@ export async function readXlsx(buffer, { inflateRaw = browserInflateRaw } = {}) 
   }
   const sheet = await get(sheetPath);
   if (!sheet) throw notXlsx();
-  const sharedText = await get('xl/sharedStrings.xml');
+  let sharedPath = 'xl/sharedStrings.xml';
+  if (rels) {
+    const rel = byTag(xml(rels), 'Relationship').find((r) => /\/sharedStrings$/.test(r.getAttribute('Type') || ''));
+    const t = rel?.getAttribute('Target');
+    if (t) sharedPath = t.startsWith('/') ? t.slice(1) : `xl/${t.replace(/^\.\//, '')}`;
+  }
+  const sharedText = await get(sharedPath);
   const shared = sharedText ? byTag(xml(sharedText), 'si').map(textOf) : [];
   const rows = [];
   for (const r of byTag(xml(sheet), 'row')) {
@@ -108,7 +119,8 @@ export async function readXlsx(buffer, { inflateRaw = browserInflateRaw } = {}) 
       const at = colIndex(c.getAttribute('r'));
       const type = c.getAttribute('t');
       const v = byTag(c, 'v')[0]?.textContent ?? '';
-      const value = type === 's' ? (shared[Number(v)] ?? '') : type === 'inlineStr' ? textOf(c) : v;
+      // TRUE/FALSE cells (t="b") are not numbers — kept as words so they are never read as stock 1/0.
+      const value = type === 's' ? (shared[Number(v)] ?? '') : type === 'inlineStr' ? textOf(c) : type === 'b' ? (v === '1' ? 'TRUE' : 'FALSE') : v;
       while (cells.length < at) cells.push('');
       cells[at >= 0 ? at : cells.length] = value;
     }

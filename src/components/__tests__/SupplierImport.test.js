@@ -42,7 +42,9 @@ async function openWithFile() {
   await screen.findByText('MSLBPL06');
   fireEvent.click(screen.getByRole('button', { name: /import supplier stock/i }));
   const panel = screen.getByRole('region', { name: /import supplier stock/i });
-  fireEvent.change(within(panel).getByLabelText(/^Supplier$/i), { target: { value: 'MasterKraft' } });
+  const sup = within(panel).getByLabelText(/supplier this file is from/i);
+  expect(sup.value).toBe(''); // review I3: no default — the person chooses
+  fireEvent.change(sup, { target: { value: 'MasterKraft' } });
   const file = new File([CSV], 'mk-stock.csv', { type: 'text/csv' });
   await act(async () => { fireEvent.change(within(panel).getByLabelText(/stock file/i), { target: { files: [file] } }); });
   await waitFor(() => expect(within(panel).getByLabelText(/supplier code column/i).value).toBe('0'));
@@ -75,7 +77,9 @@ test('Apply sends exactly the previewed changes and reloads the list', async () 
   const panel = await openWithFile();
   await act(async () => { fireEvent.click(within(panel).getByRole('button', { name: /^preview/i })); });
   const listBefore = calls('/api/brand-new').filter(([u, o]) => !o?.method).length;
-  await act(async () => { fireEvent.click(within(panel).getByRole('button', { name: /apply 1 change/i })); });
+  const applyBtn = within(panel).getByRole('button', { name: /apply 1 change/i });
+  expect(applyBtn).toHaveTextContent('Apply 1 change to MasterKraft');
+  await act(async () => { fireEvent.click(applyBtn); });
   const [, opts] = calls('import-apply')[0];
   expect(JSON.parse(opts.body)).toEqual(expect.objectContaining({ supplier: 'MasterKraft', file_name: 'mk-stock.csv', expected: [{ sku: 'MSLBPL06', old: 4, new: 6 }] }));
   expect(await screen.findByText(/applied 1 change/i)).toBeInTheDocument();
@@ -89,6 +93,16 @@ test('a stale preview (409) says so and nothing is shown as applied', async () =
   await act(async () => { fireEvent.click(within(panel).getByRole('button', { name: /apply 1 change/i })); });
   expect(await within(panel).findByRole('alert')).toHaveTextContent(/preview again/i);
   expect(screen.queryByText(/applied 1 change/i)).not.toBeInTheDocument();
+});
+
+test('without a supplier chosen, Preview stays disabled', async () => {
+  render(<MemoryRouter><BrandNewTab /></MemoryRouter>);
+  await screen.findByText('MSLBPL06');
+  fireEvent.click(screen.getByRole('button', { name: /import supplier stock/i }));
+  const panel = screen.getByRole('region', { name: /import supplier stock/i });
+  const file = new File([CSV], 'mk-stock.csv', { type: 'text/csv' });
+  await act(async () => { fireEvent.change(within(panel).getByLabelText(/stock file/i), { target: { files: [file] } }); });
+  await waitFor(() => expect(within(panel).getByRole('button', { name: /^preview/i })).toBeDisabled());
 });
 
 test('changing a column after previewing clears the preview (Apply disappears)', async () => {
