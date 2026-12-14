@@ -56,6 +56,13 @@ test('postcode type-ahead fills the state; Save sends state + postcode', async (
   await screen.findByText('LIST');
 });
 
+test('review m: a full postcode typed without picking fills its (only) state', async () => {
+  renderEdit();
+  const pc = await screen.findByLabelText('Postcode');
+  fireEvent.change(pc, { target: { value: '3025' } });
+  await waitFor(() => expect(screen.getByLabelText('State').value).toBe('VIC'));
+});
+
 test('state can be chosen by hand, and both can be cleared', async () => {
   customer = { ...customer, state: 'NSW', postcode: '2000' };
   renderEdit();

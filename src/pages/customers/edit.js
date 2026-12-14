@@ -32,6 +32,12 @@ function EditCustomerPage() {
   const pcSearch = usePlaceSearch(/^\d{3,4}$/.test(String(form?.postcode || '')) ? form.postcode : '');
   const pcOptions = useMemo(() => postcodeOptions(pcSearch.matches), [pcSearch]);
   const pickPostcode = (o) => { setForm((f) => ({ ...f, postcode: o.postcode, state: o.state })); setPcOpen(false); };
+  // Review m: a full postcode typed without picking — if the list has it under exactly ONE state, fill that state.
+  useEffect(() => {
+    if (!/^\d{4}$/.test(String(form?.postcode || '')) || pcSearch.status !== 'ready' || pcSearch.query !== form.postcode) return;
+    const states = [...new Set(pcSearch.matches.filter((m) => m.postcode === form.postcode).map((m) => m.state))];
+    if (states.length === 1 && form.state !== states[0]) setForm((f) => ({ ...f, state: states[0] }));
+  }, [pcSearch, form?.postcode, form?.state]);
   const pcKeys = useListKeyboard(pcOpen ? pcOptions.length : 0, (i) => pickPostcode(pcOptions[i]), () => setPcOpen(false));
   // The fields appear once the record carries them (database update 0027 applied).
   const hasPlace = Boolean(form) && Object.prototype.hasOwnProperty.call(form, 'state');
@@ -123,7 +129,7 @@ function EditCustomerPage() {
                   maxLength={4}
                   role="combobox"
                   aria-expanded={pcOpen && pcOptions.length > 0}
-                  aria-controls="customer-postcode-options"
+                  aria-controls={pcOpen && pcOptions.length > 0 ? 'customer-postcode-options' : undefined}
                   aria-autocomplete="list"
                   aria-activedescendant={pcOpen && pcKeys.active >= 0 ? `customer-postcode-opt-${pcKeys.active}` : undefined}
                   onKeyDown={pcKeys.onKeyDown}

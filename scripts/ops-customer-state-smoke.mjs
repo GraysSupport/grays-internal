@@ -22,7 +22,8 @@ const bad = (fn) => { try { fn(); return null; } catch (e) { return e.code; } };
 console.log('values');
 check('the eight states, same as the delivery form', JSON.stringify(CUSTOMER_STATES) === JSON.stringify(['VIC', 'NSW', 'ACT', 'TAS', 'QLD', 'WA', 'SA', 'NT']));
 check("state: ' vic ' → VIC; '' / null → null; 'Victoria' / 'Customer Collect' refused", normaliseCustomerState(' vic ') === 'VIC' && normaliseCustomerState('') === null && normaliseCustomerState(null) === null && bad(() => normaliseCustomerState('Victoria')) === 'BAD_CUSTOMER_PLACE' && bad(() => normaliseCustomerState('Customer Collect')) === 'BAD_CUSTOMER_PLACE');
-check("postcode: '3025' kept, '800' → '0800', '' → null, '30251' / 'ABC' refused", normaliseCustomerPostcode('3025') === '3025' && normaliseCustomerPostcode('800') === '0800' && normaliseCustomerPostcode('') === null && bad(() => normaliseCustomerPostcode('30251')) === 'BAD_CUSTOMER_PLACE' && bad(() => normaliseCustomerPostcode('ABC')) === 'BAD_CUSTOMER_PLACE');
+check("postcode: '3025' / '0800' kept, '' → null, '30251' / 'ABC' refused", normaliseCustomerPostcode('3025') === '3025' && normaliseCustomerPostcode('0800') === '0800' && normaliseCustomerPostcode('') === null && bad(() => normaliseCustomerPostcode('30251')) === 'BAD_CUSTOMER_PLACE' && bad(() => normaliseCustomerPostcode('ABC')) === 'BAD_CUSTOMER_PLACE');
+check("review I1: a half-typed '302' / '800' is refused, never padded into a wrong postcode", bad(() => normaliseCustomerPostcode('302')) === 'BAD_CUSTOMER_PLACE' && bad(() => normaliseCustomerPostcode('800')) === 'BAD_CUSTOMER_PLACE');
 {
   const none = readCustomerPlace({ name: 'x' });
   check('a body without state/postcode → nothing to write (fields left untouched)', none.sent === false);
