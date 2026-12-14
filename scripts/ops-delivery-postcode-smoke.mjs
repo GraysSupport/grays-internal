@@ -179,9 +179,15 @@ console.log('\ndelivery POST / PUT');
   const { client, res } = await delivery('PUT', { postcode: '2795', delivery_suburb: 'Bathurst' }, undefined, { id: '5' });
   const up = writes(client, /^UPDATE delivery SET/i)[0];
   check('PUT sets postcode', res.statusCode === 200 && up && /postcode = \$/.test(up.sql) && up.params.includes('2795'), JSON.stringify(res.payload));
-  const none = await delivery('PUT', { delivery_suburb: 'Bathurst' }, undefined, { id: '5' });
+  const none = await delivery('PUT', { notes: 'ring first' }, undefined, { id: '5' });
   const up2 = writes(none.client, /^UPDATE delivery SET/i)[0];
-  check('PUT without postcode → postcode untouched', up2 && !/postcode = \$/.test(up2.sql));
+  check('PUT that changes neither place nor postcode → postcode untouched', up2 && !/postcode = \$/.test(up2.sql));
+  const moved = await delivery('PUT', { delivery_suburb: 'Orange' }, undefined, { id: '5' });
+  const up3 = writes(moved.client, /^UPDATE delivery SET/i)[0];
+  check('review M1: a suburb/state change with no postcode clears the old postcode (never stale)', up3 && /postcode = \$/.test(up3.sql) && up3.params.includes(null) && up3.params.includes('Orange'));
+  const movedPre = await delivery('PUT', { delivery_suburb: 'Orange' }, { workorder: false, delivery: false }, { id: '5' });
+  const up4 = writes(movedPre.client, /^UPDATE delivery SET/i)[0];
+  check('…before 0024 the suburb change saves without naming postcode (no 42703)', movedPre.res.statusCode === 200 && up4 && !/postcode/.test(up4.sql));
   const bad = await delivery('PUT', { postcode: 'x' }, undefined, { id: '5' });
   check('PUT with a bad postcode → 400, nothing written', bad.res.statusCode === 400 && writes(bad.client, /^UPDATE/i).length === 0);
 }

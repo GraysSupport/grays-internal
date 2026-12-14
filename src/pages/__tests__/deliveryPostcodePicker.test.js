@@ -56,7 +56,7 @@ describe('helpers', () => {
     expect(placeListNote({ suburb: 'Bathhurst', picked: false, search: ready, options: [] })).toMatch(NOTE);
     expect(placeListNote({ suburb: 'Bathhurst', picked: true, search: ready, options: [] })).toBeNull();
     expect(placeListNote({ suburb: '', picked: false, search: ready, options: [] })).toBeNull();
-    expect(placeListNote({ suburb: 'Bathurst', picked: false, search: { status: 'ready', query: 'Bathurst' }, options: [{ suburb: 'Bathurst' }] })).toBeNull();
+    expect(placeListNote({ suburb: 'Bathurst', picked: false, search: { status: 'ready', query: 'Bathurst' }, options: [{ suburb: 'Bathurst' }] })).toMatch(/pick it from the list to save its postcode/i);
     expect(placeListNote({ suburb: 'Bathhurst', picked: false, search: { status: 'unavailable', query: 'Bathhurst' }, options: [] })).toBeNull();
     expect(placeListNote({ suburb: 'Bathhurst', picked: false, search: { status: 'loading', query: 'Bathhurst' }, options: [] })).toBeNull();
     expect(placeListNote({ suburb: 'Bathhurst', picked: false, search: { status: 'ready', query: 'Bath' }, options: [] })).toBeNull();
@@ -95,6 +95,9 @@ describe('Create Workorder', () => {
     const sub = await screen.findByLabelText('Delivery Suburb');
     fireEvent.focus(sub);
     fireEvent.change(sub, { target: { value: 'Bathhurst' } });
+    await waitFor(() => expect(global.fetch.mock.calls.some(([u]) => String(u).includes('q=Bathhurst'))).toBe(true));
+    expect(screen.queryByText(NOTE)).not.toBeInTheDocument(); // review M5: not while the list is open / mid-word
+    fireEvent.blur(sub);
     expect(await screen.findByText(NOTE)).toBeInTheDocument();
     expect(sub.value).toBe('Bathhurst');
   });
@@ -137,6 +140,43 @@ describe('Create Workorder', () => {
     fireEvent.submit(sub.closest('form'));
     await waitFor(() => expect(postedWorkorder()).not.toBeNull());
     expect(postedWorkorder()).toEqual(expect.objectContaining({ delivery_suburb: 'Bathurst', delivery_state: 'NSW', delivery_postcode: '2795' }));
+  });
+
+  const pickBathurst = async () => {
+    const sub = screen.getByLabelText('Delivery Suburb');
+    fireEvent.focus(sub);
+    fireEvent.change(sub, { target: { value: 'Bathu' } });
+    fireEvent.mouseDown(within(await screen.findByRole('listbox', { name: 'Suburbs matching' })).getByRole('option', { name: 'Bathurst NSW 2795' }));
+    return sub;
+  };
+  const submit = async () => {
+    fireEvent.submit(screen.getByLabelText('Delivery Suburb').closest('form'));
+    await waitFor(() => expect(postedWorkorder()).not.toBeNull());
+    return postedWorkorder();
+  };
+
+  test('review I1: pick, then retype the suburb by hand → the old postcode is NOT saved', async () => {
+    renderPage();
+    await fillRequired();
+    const sub = await pickBathurst();
+    fireEvent.change(sub, { target: { value: 'Orange' } });
+    expect(await submit()).toEqual(expect.objectContaining({ delivery_suburb: 'Orange', delivery_postcode: null }));
+  });
+
+  test('review I1: pick, then change the state → the postcode is NOT saved', async () => {
+    renderPage();
+    await fillRequired();
+    await pickBathurst();
+    fireEvent.change(stateSelect(), { target: { value: 'VIC' } });
+    expect(await submit()).toEqual(expect.objectContaining({ delivery_suburb: 'Bathurst', delivery_state: 'VIC', delivery_postcode: null }));
+  });
+
+  test('review I2: pick, then retype the postcode without picking → no postcode saved', async () => {
+    renderPage();
+    await fillRequired();
+    await pickBathurst();
+    fireEvent.change(screen.getByLabelText('Delivery Postcode'), { target: { value: '3025' } });
+    expect(await submit()).toEqual(expect.objectContaining({ delivery_suburb: 'Bathurst', delivery_postcode: null }));
   });
 
   test('submit: free text with no full postcode sends delivery_postcode null (still saves)', async () => {

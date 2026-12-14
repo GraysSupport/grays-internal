@@ -267,7 +267,7 @@ function CreateWorkorderPage() {
         items: cleanedItems,
         delivery_charged: form.delivery_charged === '' ? null : Number(form.delivery_charged),
         outstanding_balance: Number(form.outstanding_balance),
-        delivery_postcode: postcodeForSave(postcode), // P41
+        delivery_postcode: placePicked ? postcodeForSave(postcode) : null, // P41: only a place picked from the list
       };
       if (!payload.estimated_completion) delete payload.estimated_completion;
 
@@ -463,7 +463,7 @@ function CreateWorkorderPage() {
                     aria-controls="wo-suburb-options"
                     aria-autocomplete="list"
                     aria-activedescendant={suburbOpen && suburbKeys.active >= 0 ? `wo-suburb-opt-${suburbKeys.active}` : undefined}
-                    aria-describedby={suburbNote ? 'wo-suburb-note' : undefined}
+                    aria-describedby={suburbNote && !suburbOpen ? 'wo-suburb-note' : undefined}
                     onKeyDown={suburbKeys.onKeyDown}
                     autoComplete="off"
                     placeholder="Delivery Suburb"
@@ -495,14 +495,15 @@ function CreateWorkorderPage() {
                       ))}
                     </ul>
                   )}
-                  {suburbNote && <p id="wo-suburb-note" className="mt-1 text-sm text-amber-800">{suburbNote}</p>}
+                  {/* Review M5: shown once the list is closed (not mid-word). */}
+                  {suburbNote && !suburbOpen && <p id="wo-suburb-note" className="mt-1 text-sm text-amber-800">{suburbNote}</p>}
                 </div>
 
                 {/* Delivery State */}
                 <select
                   className="border p-2 rounded w-full"
                   value={form.delivery_state}
-                  onChange={(e) => setForm((f) => ({ ...f, delivery_state: e.target.value }))}
+                  onChange={(e) => { setForm((f) => ({ ...f, delivery_state: e.target.value })); setPlacePicked(false); }}
                   required
                 >
                   <option value="" disabled>Delivery State *</option>
