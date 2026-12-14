@@ -123,6 +123,7 @@ export default function BrandNewTab() {
             <tr>
               <th className="border px-3 py-2">SKU</th>
               <th className="border px-3 py-2">Name</th>
+              <th className="border px-3 py-2">Brand</th>
               <th className="border px-3 py-2">In our warehouse</th>
               <th className="border px-3 py-2">Supplier</th>
               <th className="border px-3 py-2">Supplier code</th>
@@ -137,7 +138,7 @@ export default function BrandNewTab() {
               editing === p.sku ? (
                 <tr key={p.sku} className="bg-gray-50">
                   <td className="border px-3 py-2 align-top">{p.sku}</td>
-                  <td colSpan={canEdit ? 8 : 7} className="border px-3 py-2">
+                  <td colSpan={canEdit ? 9 : 8} className="border px-3 py-2">
                     <form onSubmit={save} className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4" aria-label={`Supplier details for ${p.sku}`}>
                       <div className="sm:col-span-2 lg:col-span-4 font-medium">{p.name} — in our warehouse: {p.stock}</div>
                       <label className="flex flex-col text-sm">Supplier
@@ -152,8 +153,8 @@ export default function BrandNewTab() {
                       </label>
                       <label className="flex flex-col text-sm">Lead time (preparation, e.g. 1–2 weeks)
                         <span className="flex items-center gap-1">
-                          <input aria-label="Lead time" className="w-full rounded border p-2" value={form.lead_time_text} onChange={(e) => setForm((f) => ({ ...f, lead_time_text: e.target.value }))} maxLength={80} />
-                          <span className="whitespace-nowrap text-gray-700">from first payment</span>
+                          <input aria-label="Lead time" aria-describedby="brand-new-lead-hint" className="w-full rounded border p-2" value={form.lead_time_text} onChange={(e) => setForm((f) => ({ ...f, lead_time_text: e.target.value }))} maxLength={80} />
+                          <span id="brand-new-lead-hint" className="whitespace-nowrap text-gray-700">from first payment</span>
                         </span>
                       </label>
                       {saveError && <p role="alert" className="sm:col-span-2 lg:col-span-4 text-sm text-red-700">{saveError}</p>}
@@ -168,6 +169,7 @@ export default function BrandNewTab() {
                 <tr key={p.sku}>
                   <td className="border px-3 py-2">{p.sku}</td>
                   <td className="border px-3 py-2">{p.name}</td>
+                  <td className="border px-3 py-2">{p.brand || dash}</td>
                   <td className="border px-3 py-2 text-center">{p.stock ?? 0}</td>
                   <td className="border px-3 py-2">{p.supplier || dash}</td>
                   <td className="border px-3 py-2">{p.supplier_code || dash}</td>
@@ -183,7 +185,7 @@ export default function BrandNewTab() {
               )
             ))}
             {!shown.length && (
-              <tr><td colSpan={canEdit ? 9 : 8} className="border px-3 py-4 text-center text-gray-700">No Brand New products match.</td></tr>
+              <tr><td colSpan={canEdit ? 10 : 9} className="border px-3 py-4 text-center text-gray-700">No Brand New products match.</td></tr>
             )}
           </tbody>
         </table>

@@ -46,7 +46,6 @@ function makeDb({ ready = true, rows = { MSLBPL06: { supplier: 'MasterKraft', su
         return { rows: PRODUCTS.filter((p) => p.condition === 'New').map((p) => ({ ...p, ...(ready ? (rows[p.sku] || { supplier: null, supplier_code: null, supplier_stock: null, last_supplier_update: null, lead_time_text: null }) : {}) })) };
       }
       if (/p35:product/.test(t)) return { rows: PRODUCTS.filter((p) => p.sku === params[0]).map((p) => ({ sku: p.sku, condition: p.condition })) };
-      if (/p35:current/.test(t)) return { rows: rows[params[0]] ? [rows[params[0]]] : [] };
       if (/^(INSERT|UPDATE|DELETE)/i.test(t)) {
         if (failWith) { const e = new Error('dup'); e.code = failWith; e.constraint = 'supplier_products_code_uq'; throw e; }
         st.writes.push({ t, params }); return { rows: [{ sku: params[0] }], rowCount: 1 };
@@ -75,6 +74,8 @@ check('lead time is always worded "from first payment"', leadTimeLabel('1–2 we
   const bad = (row) => { try { normaliseSupplierRow(row); return null; } catch (e) { return e.code; } };
   check('normalise: supplier required; stock a whole number ≥ 0; lengths capped', bad({ supplier: '' }) === 'BAD_SUPPLIER' && bad({ supplier: 'MK', supplier_stock: -1 }) === 'BAD_SUPPLIER' && bad({ supplier: 'MK', supplier_stock: 1.5 }) === 'BAD_SUPPLIER' && bad({ supplier: 'x'.repeat(81) }) === 'BAD_SUPPLIER' && bad({ supplier: 'MK', supplier_code: 'c'.repeat(81) }) === 'BAD_SUPPLIER');
   check('normalise: lead time may not promise shipping/dispatch timing', bad({ supplier: 'MK', lead_time_text: 'ships in 2 days' }) === 'BAD_SUPPLIER' && bad({ supplier: 'MK', lead_time_text: 'dispatch next day' }) === 'BAD_SUPPLIER');
+  check('review m: lead time must be a time span ("In stock" / "delivery 2 weeks" refused; "8-10 weeks", "3 days" fine)', bad({ supplier: 'MK', lead_time_text: 'In stock' }) === 'BAD_SUPPLIER' && bad({ supplier: 'MK', lead_time_text: 'delivery 2 weeks' }) === 'BAD_SUPPLIER' && bad({ supplier: 'MK', lead_time_text: '8-10 weeks' }) === null && bad({ supplier: 'MK', lead_time_text: '3 days' }) === null);
+  check('review m: stock must be plain digits (0x10 / 1e3 / true refused)', bad({ supplier: 'MK', supplier_stock: '0x10' }) === 'BAD_SUPPLIER' && bad({ supplier: 'MK', supplier_stock: '1e3' }) === 'BAD_SUPPLIER' && bad({ supplier: 'MK', supplier_stock: true }) === 'BAD_SUPPLIER');
 }
 
 console.log('\nGET /api/brand-new');
@@ -104,14 +105,14 @@ console.log('\nPUT /api/brand-new?sku=');
   const { res, db } = await call('PUT', STAFF, { query: { sku: 'MSK-BN8291' }, body: { supplier: 'MasterKraft', supplier_code: 'BN8291', supplier_stock: 6, lead_time_text: '1–2 weeks' } });
   const w = db.st.writes[0];
   check('staff can set the supplier row (upsert)', res.statusCode === 200 && w && /INSERT INTO supplier_products/.test(w.t) && /ON CONFLICT \(sku\) DO UPDATE/.test(w.t) && w.params.includes('BN8291') && w.params.includes(6), JSON.stringify(db.st.writes));
-  check('…a new supplier stock figure stamps last_supplier_update', /last_supplier_update/.test(w.t) && w.params.includes(true));
+  check('…stamping is decided in the same statement (new, non-blank stock only; no separate read)', /IS DISTINCT FROM supplier_products\.supplier_stock/.test(w.t) && /EXCLUDED\.supplier_stock IS NOT NULL/.test(w.t) && !db.st.sql.some((s) => /SELECT supplier_stock FROM supplier_products/.test(s)));
   check('…never touches product (our warehouse stock) or the website', !db.st.sql.some((s) => /UPDATE product\b|INSERT INTO product\b/i.test(s)));
   check('…stamps who changed it', w.params.includes('SF'));
 }
 {
-  const { db } = await call('PUT', STAFF, { query: { sku: 'MSLBPL06' }, body: { supplier: 'MasterKraft', supplier_code: 'RH-02', supplier_stock: 4, lead_time_text: '1–2 weeks' } });
+  const { db } = await call('PUT', STAFF, { query: { sku: 'MSLBPL06' }, body: { supplier: 'masterkraft', supplier_code: 'RH-02', supplier_stock: 4, lead_time_text: '1–2 weeks' } });
   const w = db.st.writes[0];
-  check('same supplier stock as before → last_supplier_update kept (only the code changed)', w && w.params.includes(false));
+  check('review m: supplier spelling is canonical (masterkraft → MasterKraft)', w && w.params[1] === 'MasterKraft');
 }
 {
   const { res, db } = await call('PUT', STAFF, { query: { sku: 'LIF-95T' }, body: { supplier: 'MasterKraft' } });
@@ -143,6 +144,15 @@ console.log('\nmigration 0025 + safety');
   check('handler never imports a website module', !/woo/i.test(src));
   const router = readFileSync(new URL('../api/[...path].js', import.meta.url), 'utf8');
   check("routed at the one-segment path /api/brand-new", /case 'brand-new':/.test(router));
+}
+
+console.log('\nreview C1: the website stock sync never touches the MasterKraft range');
+{
+  const { isSkippedSku } = await import('../lib/wooStock.js');
+  const sheet = ['MSLBPL06','MSLBPL05','MSLBPL04','MSLBSE03','MSLBSE01','MSCSSE08','MSCSSE07','MSCSSE04','MSBTSE05','MSBTSE04','MSBMSE04','MSAMSE02','MSWBB03','MSLBPL18','MSCMSE01','MSLBSE04','MSBMSE06','MSLBSE11','MSLBSE10','MSLBPL17','MSCSSE06','MSLBPL23','MSCMATT01','MSLBPL19','MSLBSE07','MRSPSE01','MSLBPL30','MSLBPL02','MSWBB04','MSLBPL03','MSLBPL07','MSAMPL04','MSLBPL24','MSBMB02','MBBSCU01','MSWBFW01','MSLBPL01','MMSLSD01'];
+  const notSkipped = sheet.filter((s) => !isSkippedSku(s, {}));
+  check('all 38 SKUs the MasterKraft load would ADD are on the never-push list', notSkipped.length === 0, notSkipped.join(','));
+  check('…and refurbished stock is still synced (e.g. LIF-95T is not skipped)', !isSkippedSku('LIF-95T', {}));
 }
 
 console.log(`\nops-brand-new-stock smoke: ${passed} checks passed`);
