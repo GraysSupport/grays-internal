@@ -186,3 +186,13 @@ describe('Create workorder', () => {
     expect(lineCondition().value).toBe('');
   });
 });
+
+// P40 (owner approved 14 Dec 2026): the Add / Edit product submit button is Brand Red #B50B1D,
+// the portal's only primary colour (was bg-blue-500).
+test('ProductForm submit button is Brand Red, not blue', () => {
+  render(<ProductForm initialValues={{ sku: 'X', name: 'n', brand: '', stock: 1, price: 2, condition: null }} onSubmit={() => {}} submitLabel="Add Product" />);
+  const btn = screen.getByRole('button', { name: 'Add Product' });
+  expect(btn.className).toContain('bg-[#B50B1D]');
+  expect(btn.className).toContain('hover:bg-[#9a0918]');
+  expect(btn.className).not.toMatch(/bg-blue-/);
+});

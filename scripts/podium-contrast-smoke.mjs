@@ -354,7 +354,9 @@ const rel = (p) => relative(ROOT, p).split(sep).join('/');
 const CTA_DEFERRED = ['text-white on bg-blue-500', 'text-white on bg-amber-500'];
 
 /** Sites the exemption above covers, pinned so it cannot quietly grow to new pages. */
-const CTA_DEFERRED_SITES = { 'bg-blue-500': 16, 'bg-amber-500': 2 };
+// P40 (14 Dec 2026): the Add/Edit product submit button and Products "+ Add Product" moved to
+// Brand Red #B50B1D → 16 → 14.
+const CTA_DEFERRED_SITES = { 'bg-blue-500': 14, 'bg-amber-500': 2 };
 
 function main() {
   console.log('portal contrast smoke (F30 inbox + F33 portal-wide) — pure, no DOM, no network\n');
