@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { authHeaders } from '../utils/auth';
 import { endExpiredSession } from '../utils/session';
 import { melbourneTime } from '../utils/websiteStockColumn';
+import { parseCsv, readXlsx, detectColumns, headerRowIndex, tableToRows } from '../utils/supplierFile'; // P36
 
 // P35 (owner approved 14 Dec 2026) — the "Brand New" tab on Products. Brand New products stay in the
 // normal product list (condition = New); this tab shows OUR warehouse stock next to what the SUPPLIER
@@ -23,6 +24,156 @@ export function matchesBrandNewFilter(p, { search = '', supplier = '', missingCo
 const dash = <span className="text-gray-700">—</span>;
 const EMPTY = { supplier: '', supplier_code: '', supplier_stock: '', lead_time_text: '' };
 
+// P36 (owner approved 14 Dec 2026): import a supplier's stock file. Read in the browser (CSV or .xlsx —
+// utils/supplierFile), columns found by heading (changeable), Preview (writes nothing) → Apply (exactly
+// the previewed changes; refused if stock changed since). Only supplier stock changes — never our
+// warehouse stock, never the website. PDFs: send to Claude in a session to make this spreadsheet.
+function readFileAs(file, kind) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result);
+    r.onerror = () => reject(new Error('Could not read that file'));
+    if (kind === 'text') r.readAsText(file); else r.readAsArrayBuffer(file);
+  });
+}
+
+function SupplierImportPanel({ suppliers, onApplied, onClose }) {
+  const navigate = useNavigate();
+  const [supplier, setSupplier] = useState(suppliers[0] || 'MasterKraft');
+  const [file, setFile] = useState(null); // { name, table, header }
+  const [cols, setCols] = useState({ code: -1, stock: -1 });
+  const [plan, setPlan] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [done, setDone] = useState('');
+
+  const rows = useMemo(() => (file && cols.code >= 0 && cols.stock >= 0 ? tableToRows(file.table, file.header, cols.code, cols.stock) : []), [file, cols]);
+  const headers = file ? (file.table[file.header] || []) : [];
+
+  const pick = async (f) => {
+    setError(''); setPlan(null); setDone(''); setFile(null);
+    if (!f) return;
+    try {
+      const isXlsx = /\.xlsx$/i.test(f.name);
+      if (!isXlsx && !/\.(csv|txt|tsv)$/i.test(f.name)) throw new Error('Choose an Excel .xlsx or a CSV file (for a PDF, send it to Claude to turn into a spreadsheet)');
+      const table = isXlsx ? await readXlsx(await readFileAs(f, 'buffer')) : parseCsv(await readFileAs(f, 'text'));
+      const header = headerRowIndex(table);
+      setFile({ name: f.name, table, header });
+      setCols(detectColumns(table[header] || []));
+    } catch (e) {
+      setError(e.message || 'Could not read that file');
+    }
+  };
+  const post = async (resource, body) => {
+    const res = await fetch(`/api/brand-new?resource=${resource}`, { method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(body) });
+    if (res.status === 401) { endExpiredSession(navigate); return null; }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Something went wrong');
+    return data;
+  };
+  const preview = async () => {
+    setBusy(true); setError(''); setDone('');
+    try { const data = await post('import-preview', { supplier, rows }); if (data) setPlan(data); }
+    catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  };
+  const apply = async () => {
+    setBusy(true); setError('');
+    try {
+      const data = await post('import-apply', { supplier: plan.supplier, rows, file_name: file.name, expected: plan.changes.map((c) => ({ sku: c.sku, old: c.old, new: c.new })) });
+      if (data) {
+        setDone(`Applied ${data.applied} change${data.applied === 1 ? '' : 's'} to ${plan.supplier} supplier stock.`);
+        setPlan(null);
+        await onApplied();
+      }
+    } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  };
+  const setCol = (k, v) => { setCols((c) => ({ ...c, [k]: Number(v) })); setPlan(null); };
+  const n = plan?.changes.length || 0;
+
+  return (
+    <section aria-label="Import supplier stock" className="mb-4 rounded border border-gray-300 bg-gray-50 p-3 text-sm">
+      <div className="mb-2 flex items-center justify-between">
+        <h3 className="font-semibold">Import supplier stock</h3>
+        <button type="button" onClick={onClose} className="rounded border px-3 py-1 hover:bg-gray-100">Close</button>
+      </div>
+      <p className="mb-2 text-gray-700">Only supplier stock changes — our warehouse stock and the website are not changed. Rows match on each product&apos;s supplier code. Nothing is saved until you press Apply. Got a PDF? Send it to Claude to turn into a spreadsheet first.</p>
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <label className="flex flex-col">Supplier
+          <input aria-label="Supplier" list="brand-new-import-suppliers" className="rounded border p-2" value={supplier} onChange={(e) => { setSupplier(e.target.value); setPlan(null); }} />
+          <datalist id="brand-new-import-suppliers">{['MasterKraft', ...suppliers].filter((v, i, a) => a.indexOf(v) === i).map((x) => <option key={x} value={x} />)}</datalist>
+        </label>
+        <label className="flex flex-col">Stock file (Excel .xlsx or CSV)
+          <input aria-label="Stock file" type="file" accept=".xlsx,.csv,.txt,.tsv,text/csv" className="rounded border bg-white p-1" onChange={(e) => pick(e.target.files?.[0])} />
+        </label>
+      </div>
+      {file && (
+        <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <label className="flex flex-col">Supplier code column
+            <select aria-label="Supplier code column" className="rounded border p-2" value={String(cols.code)} onChange={(e) => setCol('code', e.target.value)}>
+              <option value="-1">Choose…</option>
+              {headers.map((h, i) => <option key={i} value={String(i)}>{h || `Column ${i + 1}`}</option>)}
+            </select>
+          </label>
+          <label className="flex flex-col">Stock column
+            <select aria-label="Stock column" className="rounded border p-2" value={String(cols.stock)} onChange={(e) => setCol('stock', e.target.value)}>
+              <option value="-1">Choose…</option>
+              {headers.map((h, i) => <option key={i} value={String(i)}>{h || `Column ${i + 1}`}</option>)}
+            </select>
+          </label>
+          <div className="flex items-end gap-2">
+            <span className="text-gray-700">{rows.length} rows read from {file.name}</span>
+          </div>
+        </div>
+      )}
+      {file && (
+        <button type="button" disabled={busy || !rows.length || !supplier.trim()} onClick={preview} className="mt-2 rounded border border-[#B50B1D] px-4 py-2 font-semibold text-[#B50B1D] hover:bg-red-50 disabled:opacity-60">
+          {busy && !plan ? 'Checking…' : 'Preview changes'}
+        </button>
+      )}
+      {error && <p role="alert" className="mt-2 text-red-700">{error}</p>}
+      {done && <p role="status" className="mt-2 font-medium text-green-800">{done}</p>}
+      {plan && (
+        <div className="mt-3">
+          <p className="mb-1">
+            <strong>{n} change{n === 1 ? '' : 's'}</strong> · {plan.unchanged} unchanged · {plan.unknown.length} unknown code{plan.unknown.length === 1 ? '' : 's'}
+            {plan.invalid.length > 0 && ` · ${plan.invalid.length} with a stock figure that isn't a whole number`}
+            {plan.duplicates.length > 0 && ` · ${plan.duplicates.length} code${plan.duplicates.length === 1 ? '' : 's'} listed twice (skipped)`}
+          </p>
+          {plan.notInFile > 0 && <p className="mb-1 text-gray-700">{plan.notInFile} {plan.supplier} products not in the file are left as they are.</p>}
+          {n > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full border text-sm">
+                <thead className="bg-gray-100"><tr><th className="border px-2 py-1">Supplier code</th><th className="border px-2 py-1">SKU</th><th className="border px-2 py-1">Name</th><th className="border px-2 py-1">Supplier stock now</th><th className="border px-2 py-1">New</th></tr></thead>
+                <tbody>
+                  {plan.changes.map((c) => (
+                    <tr key={c.sku}><td className="border px-2 py-1">{c.code}</td><td className="border px-2 py-1">{c.sku}</td><td className="border px-2 py-1">{c.name}</td><td className="border px-2 py-1 text-center">{c.old ?? '—'}</td><td className="border px-2 py-1 text-center font-semibold">{c.new}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {plan.unknown.length > 0 && (
+            <p className="mt-1 text-amber-800">Codes not found for {plan.supplier} (type them on the products first): {plan.unknown.map((u) => <span key={`${u.code}-${u.line}`} className="mr-2 inline-block">{u.code} <span className="text-gray-700">(row {u.line})</span></span>)}</p>
+          )}
+          {plan.invalid.length > 0 && (
+            <p className="mt-1 text-amber-800">Not a whole number: {plan.invalid.map((u) => `${u.code} = "${u.value}" (row ${u.line})`).join('; ')}</p>
+          )}
+          {plan.duplicates.length > 0 && (
+            <p className="mt-1 text-amber-800">Listed twice: {plan.duplicates.map((d) => `${d.code} (rows ${d.lines.join(', ')})`).join('; ')}</p>
+          )}
+          {n > 0 && (
+            <button type="button" disabled={busy} onClick={apply} className="mt-2 rounded bg-[#B50B1D] px-4 py-2 font-semibold text-white hover:bg-[#8f0917] disabled:opacity-60">
+              {busy ? 'Applying…' : `Apply ${n} change${n === 1 ? '' : 's'}`}
+            </button>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export default function BrandNewTab() {
   const navigate = useNavigate();
   const [state, setState] = useState({ loading: true, error: null, data: null });
@@ -31,6 +182,7 @@ export default function BrandNewTab() {
   const [form, setForm] = useState(EMPTY);
   const [saveError, setSaveError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [importing, setImporting] = useState(false); // P36
 
   const load = useCallback(async () => {
     try {
@@ -116,6 +268,11 @@ export default function BrandNewTab() {
         )}
         {ready && missing > 0 && <span className="text-amber-800">{missing === 1 ? '1 product has' : `${missing} products have`} no supplier code yet</span>}
       </div>
+
+      {canEdit && !importing && (
+        <button type="button" onClick={() => setImporting(true)} className="mb-3 rounded bg-[#B50B1D] px-4 py-2 text-sm font-semibold text-white hover:bg-[#8f0917]">Import supplier stock</button>
+      )}
+      {canEdit && importing && <SupplierImportPanel suppliers={suppliers} onApplied={load} onClose={() => setImporting(false)} />}
 
       <div className="overflow-x-auto">
         <table className="w-full border text-sm">
