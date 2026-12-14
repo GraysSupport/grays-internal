@@ -5,7 +5,7 @@ import BackButton from '../components/backbutton';
 import HomeButton from '../components/homebutton';
 import CreateCustomerModal from '../components/CreateCustomerModal';
 import { blockWorkshop } from '../components/WorkshopBlocked';
-import usePlaceSearch, { suburbOptions, useListKeyboard } from '../hooks/usePlaceSearch'; // owner, 11 Dec 2026: postcode → suburb + state
+import usePlaceSearch, { suburbOptions, useListKeyboard, placeListNote, postcodeForSave } from '../hooks/usePlaceSearch'; // owner, 11 Dec 2026: postcode → suburb + state; P41 suburb search + saved postcode
 import { conditionForPickedProduct } from '../utils/productCondition'; // P34
 
 const DELIVERY_STATES = ['VIC', 'NSW', 'ACT', 'TAS', 'QLD', 'WA', 'SA', 'NT'];
@@ -52,17 +52,29 @@ function CreateWorkorderPage() {
   const [customerInput, setCustomerInput] = useState('');
   const [customers, setCustomers] = useState([]);
   const [products, setProducts] = useState([]);
-  // Owner, 11 Dec 2026: delivery postcode → suggested suburbs (fills suburb + state). Not saved.
+  // Owner, 11 Dec 2026: delivery postcode → suggested suburbs (fills suburb + state).
+  // P41 (14 Dec 2026): the suburb can be searched by name too, and the postcode is saved
+  // (workorder.delivery_postcode → delivery.postcode, migration 0024). Free text is still allowed.
   const [postcode, setPostcode] = useState('');
   const [postcodeOpen, setPostcodeOpen] = useState(false);
   const postcodeSearch = usePlaceSearch(postcode);
   const postcodeOptions = useMemo(() => suburbOptions(postcodeSearch.matches, postcodeSearch.query), [postcodeSearch]);
+  const [placePicked, setPlacePicked] = useState(false);
+  const [suburbQuery, setSuburbQuery] = useState('');
+  const [suburbOpen, setSuburbOpen] = useState(false);
+  const suburbSearch = usePlaceSearch(suburbQuery);
+  const suburbMatches = useMemo(() => suburbOptions(suburbSearch.matches, suburbSearch.query), [suburbSearch]);
   const pickSuburb = (o) => {
     setForm((f) => ({ ...f, delivery_suburb: o.suburb, delivery_state: o.state }));
     setPostcode(o.postcode);
     setPostcodeOpen(false);
+    setSuburbOpen(false);
+    setSuburbQuery('');
+    setPlacePicked(true);
   };
   const postcodeKeys = useListKeyboard(postcodeOpen ? postcodeOptions.length : 0, (i) => pickSuburb(postcodeOptions[i]), () => setPostcodeOpen(false));
+  const suburbKeys = useListKeyboard(suburbOpen ? suburbMatches.length : 0, (i) => pickSuburb(suburbMatches[i]), () => setSuburbOpen(false));
+  const suburbNote = placeListNote({ suburb: form.delivery_suburb, picked: placePicked, search: suburbSearch, options: suburbMatches });
   const [users, setUsers] = useState([]);
   const [technicians, setTechnicians] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -255,6 +267,7 @@ function CreateWorkorderPage() {
         items: cleanedItems,
         delivery_charged: form.delivery_charged === '' ? null : Number(form.delivery_charged),
         outstanding_balance: Number(form.outstanding_balance),
+        delivery_postcode: postcodeForSave(postcode), // P41
       };
       if (!payload.estimated_completion) delete payload.estimated_completion;
 
@@ -399,8 +412,8 @@ function CreateWorkorderPage() {
                 </select>
 
                 {/* Delivery postcode (owner, 11 Dec 2026): type it and pick a suburb — fills Delivery Suburb and
-                    Delivery State from the postcode list (migration 0021). A helper only: the postcode itself
-                    is not saved on the workorder. */}
+                    Delivery State from the postcode list (migration 0021). P41: the postcode is saved with the
+                    workorder and its delivery (migration 0024). */}
                 <div className="relative">
                   <input
                     type="text"
@@ -419,7 +432,7 @@ function CreateWorkorderPage() {
                     value={postcode}
                     onFocus={() => setPostcodeOpen(true)}
                     onBlur={() => setTimeout(() => setPostcodeOpen(false), 150)}
-                    onChange={(e) => { setPostcode(e.target.value.replace(/\D/g, '').slice(0, 4)); setPostcodeOpen(true); }}
+                    onChange={(e) => { setPostcode(e.target.value.replace(/\D/g, '').slice(0, 4)); setPostcodeOpen(true); setPlacePicked(false); }}
                   />
                   {postcodeOpen && postcodeOptions.length > 0 && (
                     <ul id="wo-postcode-options" role="listbox" aria-label="Suburbs for this postcode" className="dropdown-portal absolute z-10 mt-1 max-h-48 w-full overflow-y-auto rounded border bg-white shadow">
@@ -439,14 +452,51 @@ function CreateWorkorderPage() {
                   )}
                 </div>
 
-                {/* Delivery Suburb */}
-                <input
-                  type="text"
-                  placeholder="Delivery Suburb"
-                  className="border p-2 rounded w-full"
-                  value={form.delivery_suburb}
-                  onChange={(e) => setForm((f) => ({ ...f, delivery_suburb: e.target.value }))}
-                />
+                {/* Delivery Suburb — P41: type 3+ letters to pick from the postcode list (fills state +
+                    postcode). A place not in the list can still be typed; a note asks to check the spelling. */}
+                <div className="relative">
+                  <input
+                    type="text"
+                    role="combobox"
+                    aria-label="Delivery Suburb"
+                    aria-expanded={suburbOpen && suburbMatches.length > 0}
+                    aria-controls="wo-suburb-options"
+                    aria-autocomplete="list"
+                    aria-activedescendant={suburbOpen && suburbKeys.active >= 0 ? `wo-suburb-opt-${suburbKeys.active}` : undefined}
+                    aria-describedby={suburbNote ? 'wo-suburb-note' : undefined}
+                    onKeyDown={suburbKeys.onKeyDown}
+                    autoComplete="off"
+                    placeholder="Delivery Suburb"
+                    className="border p-2 rounded w-full"
+                    value={form.delivery_suburb}
+                    onFocus={() => setSuburbOpen(true)}
+                    onBlur={() => setTimeout(() => setSuburbOpen(false), 150)}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setForm((f) => ({ ...f, delivery_suburb: v }));
+                      setSuburbQuery(v);
+                      setSuburbOpen(true);
+                      setPlacePicked(false);
+                    }}
+                  />
+                  {suburbOpen && suburbMatches.length > 0 && (
+                    <ul id="wo-suburb-options" role="listbox" aria-label="Suburbs matching" className="dropdown-portal absolute z-10 mt-1 max-h-48 w-full overflow-y-auto rounded border bg-white shadow">
+                      {suburbMatches.map((o, i) => (
+                        <li
+                          key={o.key}
+                          id={`wo-suburb-opt-${i}`}
+                          role="option"
+                          aria-selected={i === suburbKeys.active}
+                          className={`cursor-pointer px-2 py-1 text-sm hover:bg-gray-100 ${i === suburbKeys.active ? 'bg-gray-100' : ''}`}
+                          onMouseDown={() => pickSuburb(o)}
+                        >
+                          {o.suburb} {o.state} {o.postcode}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {suburbNote && <p id="wo-suburb-note" className="mt-1 text-sm text-amber-800">{suburbNote}</p>}
+                </div>
 
                 {/* Delivery State */}
                 <select
