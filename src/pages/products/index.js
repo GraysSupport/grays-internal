@@ -14,6 +14,7 @@ import { currentUserIsWorkshop } from '../../utils/workshopAccess';
 import { websiteStockCell } from '../../utils/websiteStockColumn';
 import useTabKeyboard from '../../hooks/useTabKeyboard';
 import { CONDITION_OPTIONS, conditionLabel, matchesConditionFilter } from '../../utils/productCondition'; // P34
+import { DELIVERY_CATEGORY_OPTIONS, deliveryCategoryLabel, isDeliveryCategory, matchesDeliveryCategoryFilter } from '../../utils/deliveryCategory'; // P42
 
 // G21 (owner, 29 Oct 2026): two tabs — the existing stock list, and the separate Brand New
 // Free Weights stock. The tab lives in the URL (?tab=free-weights) so it can be linked.
@@ -94,6 +95,18 @@ export default function ProductsPage() {
       return next;
     });
   };
+  // P42: Delivery category filter, kept in the URL (?deliveryCategory=benches / =missing).
+  const categoryParam = searchParams.get('deliveryCategory') || '';
+  const categoryFilter = categoryParam === 'missing' || isDeliveryCategory(categoryParam) ? categoryParam : '';
+  const setCategoryFilter = (value) => {
+    setCurrentPage(1);
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (value) next.set('deliveryCategory', value);
+      else next.delete('deliveryCategory');
+      return next;
+    });
+  };
 
   const navigate = useNavigate();
 
@@ -141,7 +154,9 @@ export default function ProductsPage() {
   const showWebsite = Boolean(website?.items);
   // P34: the column appears once the server sends condition (database update 0020 applied).
   const showCondition = products.some((p) => p && Object.prototype.hasOwnProperty.call(p, 'condition'));
-  const colCount = 6 + (isSuperadmin ? 1 : 0) + (showWebsite ? 1 : 0) + (showCondition ? 1 : 0);
+  // P42: likewise once the server sends delivery_category (database update 0021 applied).
+  const showCategory = products.some((p) => p && Object.prototype.hasOwnProperty.call(p, 'delivery_category'));
+  const colCount = 6 + (isSuperadmin ? 1 : 0) + (showWebsite ? 1 : 0) + (showCondition ? 1 : 0) + (showCategory ? 1 : 0);
 
   const filteredProducts = products.filter((product) => {
     const productText = `${product.sku} ${product.name} ${product.brand}`.toLowerCase();
@@ -155,6 +170,7 @@ export default function ProductsPage() {
 
     // Review I1: a filter left in the URL is ignored while the control is hidden (before 0020).
     if (showCondition && !matchesConditionFilter(product, conditionFilter)) return false;
+    if (showCategory && !matchesDeliveryCategoryFilter(product, categoryFilter)) return false;
 
     return true;
   });
@@ -190,6 +206,7 @@ export default function ProductsPage() {
       ? ['SKU', 'Name', 'Brand', 'Stock', 'Price', 'Cost']
       : ['SKU', 'Name', 'Brand', 'Stock', 'Price'];
     if (showCondition) headers.push('Condition');
+    if (showCategory) headers.push('Delivery category');
     const lines = [headers.map(escapeCsv).join(',')];
 
     for (const p of rows) {
@@ -207,6 +224,7 @@ export default function ProductsPage() {
         );
       }
       if (showCondition) line.push(escapeCsv(p.condition ?? ''));
+      if (showCategory) line.push(escapeCsv(p.delivery_category ?? ''));
 
       lines.push(line.join(','));
     }
@@ -310,6 +328,25 @@ export default function ProductsPage() {
           </div>
         )}
 
+        {showCategory && (
+          <div className="mb-4 flex items-center gap-2 text-sm">
+            <label htmlFor="products-delivery-category-filter" className="font-semibold text-gray-900">Delivery category</label>
+            <select
+              id="products-delivery-category-filter"
+              aria-label="Delivery category filter"
+              className="rounded border p-2"
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+            >
+              <option value="">All delivery categories</option>
+              {DELIVERY_CATEGORY_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>{o.label}</option>
+              ))}
+              <option value="missing">Delivery category missing</option>
+            </select>
+          </div>
+        )}
+
         {(websiteNote || website?.source === 'mock') && (
           <p className="mb-2 text-sm text-gray-700">
             {website?.source === 'mock' && 'Website stock shows sample website data (this Preview has no website connection). '}
@@ -325,6 +362,7 @@ export default function ProductsPage() {
               <th className="border px-4 py-2">Name</th>
               <th className="border px-4 py-2">Brand</th>
               {showCondition && <th className="border px-4 py-2">Condition</th>}
+              {showCategory && <th className="border px-4 py-2">Delivery category</th>}
               <th className="border px-4 py-2">Stock</th>
               {showWebsite && <th className="border px-4 py-2">Website stock</th>}
               <th className="border px-4 py-2">Price</th>
@@ -341,6 +379,11 @@ export default function ProductsPage() {
                 {showCondition && (
                   <td className="border px-4 py-2">
                     {p.condition ? <span title={conditionLabel(p.condition)}>{p.condition}</span> : <span className="text-gray-700">—</span>}
+                  </td>
+                )}
+                {showCategory && (
+                  <td className="border px-4 py-2">
+                    {p.delivery_category ? deliveryCategoryLabel(p.delivery_category) : <span className="text-gray-700">—</span>}
                   </td>
                 )}
                 <td className="border px-4 py-2">{p.stock}</td>
