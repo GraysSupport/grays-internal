@@ -373,12 +373,13 @@ export default function Dashboard() {
                 <Link
                   to="/products?tab=website-drift"
                   data-testid="drift-tile"
-                  aria-label={`Website drift: ${drift.text}${drift.when ? `, checked ${drift.when}` : ''}. Open the Website drift report`}
-                  className={`block bg-gray-50 p-4 rounded shadow transition hover:shadow-md ${drift.count ? 'text-amber-800' : ''}`}
+                  aria-label={`${drift.label}. Open the Website drift report`}
+                  className={`block bg-gray-50 p-4 rounded shadow transition hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B50B1D] ${drift.warn ? 'text-amber-800' : ''}`}
                 >
-                  <h3 className="font-medium text-gray-900">Website drift</h3>
+                  <h3 className="font-medium">Website drift</h3>
                   <p className="text-2xl font-bold">{drift.text}</p>
-                  {drift.when && <p className="text-sm text-gray-700">checked {drift.when}{drift.partial ? ' (partial check — some products could not be read)' : ''}</p>}
+                  {drift.when && <p className="text-sm text-gray-700">checked {drift.when}</p>}
+                  {drift.notes.map((n) => <p key={n} className="text-sm font-medium">{n}</p>)}
                 </Link>
               )}
             </div>
