@@ -5,7 +5,7 @@ import WebsiteGoLiveChecklist from '../WebsiteGoLiveChecklist';
 
 const items = [
   { key: 'migrations', label: 'Database updates 0014–0018 applied', state: 'ok', detail: 'All applied' },
-  { key: 'cron', label: 'Daily job secret set (retries + Monday report)', state: 'warn', detail: 'CRON_SECRET is not set in this environment' },
+  { key: 'cron', label: 'Scheduled jobs secret set (daily retries + Monday report)', state: 'warn', detail: 'CRON_SECRET is not set in this environment' },
   { key: 'drift_report', label: 'Latest Monday drift report read every product', state: 'unknown', detail: "Couldn't check this from the database" },
   { key: 'dry_run', label: 'Dry run', state: 'info', detail: 'Dry run is on — nothing is written to the website' },
 ];

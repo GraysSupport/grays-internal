@@ -11,7 +11,7 @@
 
 import { readFileSync } from 'node:fs';
 
-const { handleWebsiteStockDrift, REPORT_DEADLINE_MS, isDriftDay } = await import('../lib/websiteStockView.js');
+const { handleWebsiteStockDrift, runWeeklyDriftReport, REPORT_DEADLINE_MS, isDriftDay } = await import('../lib/websiteStockView.js');
 
 let passed = 0;
 function check(name, cond, detail) {
@@ -88,6 +88,44 @@ function fakeDb() {
   const r2 = fakeRes();
   await handleWebsiteStockDrift({ method: 'POST', headers: { authorization: 'Bearer s3' } }, r2, { getClient: async () => fakeDb(), env: { CRON_SECRET: 's3', WOO_MOCK: 'true' } });
   check('still CRON_SECRET-checked (401 without it) and GET-only (405)', r1.statusCode === 401 && r2.statusCode === 405);
+}
+
+console.log('\nreview I1: full slot vs leftover time, ~965 products on a slow "live" website (fake, offline)');
+{
+  const N = 965;
+  const portal = Array.from({ length: N }, (_, i) => ({ sku: `SKU-${String(i).padStart(4, '0')}`, name: 'x', brand: 'b', stock: i % 4 }));
+  const makeSlowSite = () => {
+    const site = { calls: 0, writes: 0,
+      async findProductsBySkus(list) {
+        site.calls += 1;
+        await new Promise((r) => setTimeout(r, 40)); // every batch read takes time
+        return list.map((sku, j) => ({ id: j + 1, sku, stock_quantity: Number(sku.slice(-4)) % 4, manage_stock: true, status: 'publish' }));
+      },
+      async updateProduct() { site.writes += 1; }, async createDraftProduct() { site.writes += 1; },
+    };
+    return site;
+  };
+  const dbFor = () => {
+    const st = { inserts: [] };
+    return { st, release() {}, async query(text, params = []) {
+      const t = String(text).replace(/\s+/g, ' ').trim();
+      if (/to_regclass\('public.integration_sync_log'\)/.test(t)) return { rows: [{ t: 'integration_sync_log' }] };
+      if (/^SELECT sku, name, brand, stock FROM product/i.test(t)) return { rows: portal };
+      if (/^INSERT INTO integration_sync_log/i.test(t)) { st.inserts.push(JSON.parse(params[2])); return { rows: [] }; }
+      return { rows: [] };
+    } };
+  };
+  const full = makeSlowSite();
+  const dbFull = dbFor();
+  const r1 = await runWeeklyDriftReport(dbFull, { env: {}, woo: full, deadline: Date.now() + 10000 });
+  const p1 = dbFull.st.inserts[0];
+  check(`own slot (ample time): all ${N} products read — status ok, none unknown`, r1.status === 'ok' && p1.counts.checked === N && p1.counts.unknown === 0, JSON.stringify(p1?.counts));
+  check('…and the website was only read, never written', full.writes === 0 && full.calls >= Math.ceil(N / 50));
+  const left = makeSlowSite();
+  const dbLeft = dbFor();
+  const r2 = await runWeeklyDriftReport(dbLeft, { env: {}, woo: left, deadline: Date.now() + 3100 });
+  const p2 = dbLeft.st.inserts[0];
+  check('leftover time (the old Monday squeeze, scaled down): stored as partial with products unread', r2.status === 'partial' && p2.counts.unknown > 0 && p2.errors.some((e) => /out of time/i.test(e)), JSON.stringify(p2?.counts));
 }
 
 console.log('\nsafety');

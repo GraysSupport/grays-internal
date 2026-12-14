@@ -19,6 +19,7 @@ import { createWooClient } from '../lib/woocommerce.js';
 import { createMockWoo } from '../lib/woocommerce.mock.js';
 import { handleWebsiteStockCron } from '../lib/wooStockRetry.js';
 import jwt from 'jsonwebtoken';
+import { readFileSync } from 'node:fs'; // P25
 
 let passed = 0;
 function check(name, cond, detail) {
@@ -202,18 +203,14 @@ async function main() {
   await handleWebsiteStockDrift({ method: 'GET', headers: { authorization: 'Bearer x' } }, dres3, { getClient, env: ENV });
   check('no CRON_SECRET configured → 503', dres3.statusCode === 503);
 
-  let reportRan = 0;
+  // P25: the daily job takes no report hook any more (review m4: no ignored options passed here).
   const cronRes = fakeRes();
   await handleWebsiteStockCron({ method: 'GET', headers: { authorization: 'Bearer s3' } }, cronRes, {
     getClient, env: { CRON_SECRET: 's3' }, run: async () => ({ skipped: true }),
-    now: new Date('2026-11-22T20:00:00Z'), driftReport: async () => { reportRan += 1; return { ok: true }; },
   });
-  check('P25: the daily job no longer runs the drift report, even on Monday', reportRan === 0 && !('drift' in cronRes.body), JSON.stringify(cronRes.body));
-  await handleWebsiteStockCron({ method: 'GET', headers: { authorization: 'Bearer s3' } }, fakeRes(), {
-    getClient, env: { CRON_SECRET: 's3' }, run: async () => ({ skipped: true }),
-    now: new Date('2026-11-23T20:00:00Z'), driftReport: async () => { reportRan += 1; return { ok: true }; },
-  });
-  check('… nor on other days', reportRan === 0);
+  check('P25: the daily job answers with the retry result only (no drift report)', cronRes.statusCode === 200 && !('drift' in cronRes.body), JSON.stringify(cronRes.body));
+  const cronSrc = (await import('node:fs')).readFileSync(new URL('../lib/wooStockRetry.js', import.meta.url), 'utf8');
+  check('… and its source no longer calls the drift report at all', !/runWeeklyDriftReport|driftReport\(/.test(cronSrc));
 
   // 10. review fixes (19 Nov 2026)
   const slow = { calls: 0, async findProductsBySkus(list) { slow.calls += 1; return []; } };
@@ -227,17 +224,15 @@ async function main() {
   const order = [];
   const cronRes2 = fakeRes();
   await handleWebsiteStockCron({ method: 'GET', headers: { authorization: 'Bearer s3' } }, cronRes2, {
-    getClient, env: { CRON_SECRET: 's3' }, now: new Date('2026-11-22T20:00:00Z'),
+    getClient, env: { CRON_SECRET: 's3' },
     run: async (c, opts) => { order.push(['run', opts.budgetMs]); return { ok: true }; },
-    driftReport: async (c, opts) => { order.push(['drift', opts.deadline]); return { ok: true }; },
   });
   // P25: the Monday cap (20 s, added 25 Nov 2026 to make room for the report) is gone with the report.
-  check('P25: Monday retries get the full 45 s and no report runs', order.length === 1 && order[0]?.[0] === 'run' && order[0][1] === 45000, JSON.stringify(order));
+  check('P25: retries get the full 45 s every day (the Monday 20 s cap is gone)', order.length === 1 && order[0]?.[0] === 'run' && order[0][1] === 45000, JSON.stringify(order));
   const tue = [];
   await handleWebsiteStockCron({ method: 'GET', headers: { authorization: 'Bearer s3' } }, fakeRes(), {
-    getClient, env: { CRON_SECRET: 's3' }, now: new Date('2026-11-23T20:00:00Z'),
+    getClient, env: { CRON_SECRET: 's3' },
     run: async (c, opts) => { tue.push(opts.budgetMs); return { ok: true }; },
-    driftReport: async () => ({ ok: true }),
   });
   check('other days: retries keep the full 45 s', tue[0] === 45000, JSON.stringify(tue));
 
