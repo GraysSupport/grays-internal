@@ -5,7 +5,7 @@
 //   3. Product form: edit shows/sends the category ('' = clear); create offers "Work it out from
 //      the name" (blank) so the server sets it from the product name.
 import React from 'react';
-import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import ProductsPage from '../products/index';
 import ProductForm from '../../components/productform';
@@ -119,9 +119,11 @@ describe('Products page', () => {
 });
 
 describe('Product form', () => {
-  test('edit: shows the category and sends it; blank clears it', () => {
+  // Review M6: let the form's /api/brands load settle inside act() (no act warnings).
+  const renderForm = async (ui) => { const r = render(ui); await act(async () => {}); return r; };
+  test('edit: shows the category and sends it; blank clears it', async () => {
     const onSubmit = jest.fn();
-    render(<ProductForm initialValues={{ sku: 'X', name: 'n', brand: '', stock: 1, price: 2, condition: null, delivery_category: 'benches' }} onSubmit={onSubmit} />);
+    await renderForm(<ProductForm initialValues={{ sku: 'X', name: 'n', brand: '', stock: 1, price: 2, condition: null, delivery_category: 'benches' }} onSubmit={onSubmit} />);
     const sel = screen.getByLabelText('Delivery category');
     expect(sel.value).toBe('benches');
     fireEvent.change(sel, { target: { value: 'racks-rigs' } });
@@ -131,21 +133,21 @@ describe('Product form', () => {
     fireEvent.submit(sel.closest('form'));
     expect(onSubmit).toHaveBeenLastCalledWith(expect.objectContaining({ delivery_category: '' }));
   });
-  test('edit: a product with no category shows "Not set"', () => {
-    render(<ProductForm initialValues={{ sku: 'X', name: 'n', brand: '', stock: 1, price: 2, delivery_category: null }} onSubmit={() => {}} />);
+  test('edit: a product with no category shows "Not set"', async () => {
+    await renderForm(<ProductForm initialValues={{ sku: 'X', name: 'n', brand: '', stock: 1, price: 2, delivery_category: null }} onSubmit={() => {}} />);
     const sel = screen.getByLabelText('Delivery category');
     expect(sel.value).toBe('');
     expect(within(sel).getByRole('option', { name: 'Not set' })).toBeInTheDocument();
   });
-  test('edit: loaded before 0021 (no key) → field hidden and never sent', () => {
+  test('edit: loaded before 0021 (no key) → field hidden and never sent', async () => {
     const onSubmit = jest.fn();
-    render(<ProductForm initialValues={{ sku: 'X', name: 'n', brand: '', stock: 1, price: 2 }} onSubmit={onSubmit} />);
+    await renderForm(<ProductForm initialValues={{ sku: 'X', name: 'n', brand: '', stock: 1, price: 2 }} onSubmit={onSubmit} />);
     expect(screen.queryByLabelText('Delivery category')).not.toBeInTheDocument();
     fireEvent.submit(screen.getByPlaceholderText('Name').closest('form'));
     expect(onSubmit.mock.calls[0][0]).not.toHaveProperty('delivery_category');
   });
-  test('create: blank means "work it out from the name"', () => {
-    render(<ProductForm onSubmit={() => {}} />);
+  test('create: blank means "work it out from the name"', async () => {
+    await renderForm(<ProductForm onSubmit={() => {}} />);
     const sel = screen.getByLabelText('Delivery category');
     expect(sel.value).toBe('');
     expect(within(sel).getByRole('option', { name: /work it out from the name/i })).toBeInTheDocument();

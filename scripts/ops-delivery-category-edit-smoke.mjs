@@ -31,7 +31,7 @@ function check(name, cond, detail) {
 const bearer = (id, roles) => `Bearer ${jwt.sign({ id, email: `${id}@x`, roles }, process.env.JWT_SECRET)}`;
 const stripComments = (t) => t.replace(/\/\*.*?\*\//g, '');
 
-function makeDb({ hasCat = true, hasCond = true, rows, failWith } = {}) {
+function makeDb({ hasCat = true, hasCond = true, rows, failWith, constraint = 'fk_product_delivery_category' } = {}) {
   const st = { sql: [], params: [], writes: [] };
   const data = rows || [
     { sku: 'TREAD', brand: 'LF', name: '95T Treadmill', stock: 2, price: '4995', condition: 'CS', delivery_category: 'treadmills' },
@@ -49,7 +49,7 @@ function makeDb({ hasCat = true, hasCond = true, rows, failWith } = {}) {
         const e = new Error('column "delivery_category" does not exist'); e.code = '42703'; throw e;
       }
       if (/^(INSERT|UPDATE|DELETE)/i.test(t)) {
-        if (failWith && /delivery_category/.test(t)) { const e = new Error('fk'); e.code = failWith; throw e; }
+        if (failWith && /delivery_category/.test(t)) { const e = new Error('fk'); e.code = failWith; e.constraint = constraint; throw e; }
         st.writes.push({ t, params }); return { rows: [], rowCount: 1 };
       }
       if (/^SELECT .* FROM product WHERE sku = \$1/i.test(t)) return { rows: data.filter((r) => r.sku === params[0]).map((r) => pick(r, t)) };
@@ -125,6 +125,10 @@ console.log('\nPUT /api/products?sku= (a: edit)');
   const db = makeDb({ failWith: '23503' });
   const { res } = await call('PUT', ['SF', ['staff']], { query: { sku: 'TREAD' }, body: { ...BASE, delivery_category: 'treadmills' }, db });
   check('a category missing from the database (FK 23503) → 400 and rolled back', res.statusCode === 400 && db.st.sql.includes('ROLLBACK') && db.st.released === true, JSON.stringify(res.body));
+  const other = makeDb({ failWith: '23503', constraint: 'fk_product_brand' });
+  let threw = null;
+  try { await call('PUT', ['SF', ['staff']], { query: { sku: 'TREAD' }, body: { ...BASE, delivery_category: 'treadmills' }, db: other }); } catch (e) { threw = e; }
+  check('review M2: a different foreign key failing is not reported as an unknown category', threw && threw.constraint === 'fk_product_brand' && other.st.sql.includes('ROLLBACK') && other.st.released === true);
 }
 {
   const db = makeDb({ hasCat: false });
@@ -180,10 +184,20 @@ console.log('\nPOST /api/products (b: new products get a category)');
   check('…POST with a category before 0021 → 409, nothing written', rp.res.statusCode === 409 && dbp.st.writes.length === 0);
 }
 
+{
+  const db = makeDb({ failWith: '23503' });
+  const { res } = await call('POST', ['SF', ['staff']], { body: { sku: 'N9', brand: 'LF', name: 'Integrity Treadmill', stock: 0, price: 1 }, db });
+  check('review M1: a name-guessed category the database lacks never blocks creating the product (retried without it)', res.statusCode === 201 && db.st.writes.length === 1 && !/delivery_category/.test(db.st.writes[0].t), JSON.stringify(res.body));
+  const db2 = makeDb({ failWith: '23503' });
+  const r2 = await call('POST', ['SF', ['staff']], { body: { sku: 'N10', brand: 'LF', name: 'x', stock: 0, price: 1, delivery_category: 'benches' }, db: db2 });
+  check('…but a category the user chose that the database lacks → 400, nothing written', r2.res.statusCode === 400 && /Unknown delivery category/.test(r2.res.body.error) && db2.st.writes.length === 0);
+}
+
 console.log('\nquote fallback (b)');
-check('a set category is used as-is', categoryForQuote({ name: 'Flat Bench', delivery_category: 'treadmills' }) === 'treadmills');
-check('a blank category falls back to the name (Flat Bench → benches)', categoryForQuote({ name: 'Flat Bench', delivery_category: null }) === 'benches');
-check('no category and no rule match → null (quote keeps its treadmill-with-warning rule)', categoryForQuote({ name: 'Studio package', delivery_category: null }) === null);
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+check('a set category is used as-is (not guessed)', same(categoryForQuote({ name: 'Flat Bench', delivery_category: 'treadmills' }), { key: 'treadmills', guessed: false }));
+check('a blank category falls back to the name, marked guessed (Flat Bench → benches)', same(categoryForQuote({ name: 'Flat Bench', delivery_category: null }), { key: 'benches', guessed: true }));
+check('no category and no rule match → null (quote keeps its treadmill-with-warning rule)', same(categoryForQuote({ name: 'Studio package', delivery_category: null }), { key: null, guessed: false }));
 {
   const src = readFileSync(new URL('../lib/handlers/deliveryQuote.js', import.meta.url), 'utf8');
   check('the quote handler prices SKU lines through categoryForQuote', /categoryForQuote\(p\)/.test(src));
