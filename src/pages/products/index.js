@@ -190,6 +190,9 @@ export default function ProductsPage() {
       ? ['SKU', 'Name', 'Brand', 'Stock', 'Price', 'Cost']
       : ['SKU', 'Name', 'Brand', 'Stock', 'Price'];
     if (showCondition) headers.push('Condition');
+    // P17: the on-screen "Website stock" column, for exactly the viewers who see it (the server decides —
+    // superadmin + GM). Added last so existing CSV column positions never shift. Same text as the cell.
+    if (showWebsite) headers.push('Website stock');
     const lines = [headers.map(escapeCsv).join(',')];
 
     for (const p of rows) {
@@ -207,6 +210,7 @@ export default function ProductsPage() {
         );
       }
       if (showCondition) line.push(escapeCsv(p.condition ?? ''));
+      if (showWebsite) line.push(escapeCsv(websiteStockCell(website.items[p.sku]).text));
 
       lines.push(line.join(','));
     }
