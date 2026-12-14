@@ -137,15 +137,18 @@ export default function DirectorDeliveries({ period, compare }) {
           {d.by_zone && (
             <div className="overflow-x-auto">
               <table className="w-full border text-sm">
-                <caption className="px-2 py-1 text-left text-sm font-semibold">By delivery zone (single-item jobs vs the zone&apos;s carrier cost; active rates)</caption>
+                <caption className="px-2 py-1 text-left text-sm font-semibold">By delivery zone (single-item jobs, scaled to a treadmill, vs the zone&apos;s carrier cost in today&apos;s rates)</caption>
                 <thead className="bg-gray-100">
                   <tr>
-                    {['Zone', 'Jobs', 'Single-item jobs', 'Avg single-item cost', 'Zone carrier cost', 'Drift', 'Customer price', 'Price difference'].map((h, i) => (
+                    {['Zone', 'Jobs', 'Single-item jobs', 'Avg cost (treadmill-equivalent)', 'Zone carrier cost (treadmill)', 'Drift', 'Customer price (treadmill)', 'Charged − carrier cost'].map((h, i) => (
                       <th key={h} className={`border px-2 py-1 ${i === 0 ? 'text-left' : 'text-right'}`}>{h}</th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
+                  {d.by_zone.zones.length === 0 && (
+                    <tr><td colSpan={8} className="border px-2 py-2 text-center text-gray-700">No deliveries in this period.</td></tr>
+                  )}
                   {d.by_zone.zones.map((z) => (
                     <tr key={z.zone_key || 'none'} aria-label={z.zone_name}>
                       <th scope="row" className="border px-2 py-1 text-left font-normal">{z.zone_name}</th>
@@ -166,7 +169,8 @@ export default function DirectorDeliveries({ period, compare }) {
               <Coverage>
                 {fmtInt(d.by_zone.coverage.matched_jobs)} of {fmtInt(d.by_zone.coverage.total_jobs)} jobs matched to a zone by suburb and state (or postcode) on the postcode list
                 {d.by_zone.coverage.multi_zone_jobs > 0 && <>; {fmtInt(d.by_zone.coverage.multi_zone_jobs)} could be in two zones and are counted in the dearer one</>}
-                . Drift compares the average carrier cost of single-item jobs with the zone&apos;s carrier cost in the live rates; the customer price is what the quote calculator charges.
+                . Drift scales each single-item job&apos;s carrier cost by its item&apos;s size factor (a rower counts as part of a treadmill) and compares it with the zone&apos;s treadmill carrier cost in today&apos;s rates — indicative only: the rates were fitted on recent jobs, and past periods are compared with today&apos;s rates. Items with no size category are left out of the average.
+                {!d.by_zone.has_active_rates && <> No delivery rates are live, so zones have no carrier cost to compare with.</>}
               </Coverage>
             </div>
           )}

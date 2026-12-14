@@ -22,12 +22,14 @@ function check(name, cond, detail) {
 console.log('the zone query');
 {
   const sql = DELIVERY_ZONES.replace(/\s+/g, ' ');
-  check('suburbs come from the postcode list localities (split on commas, trimmed, case-insensitive)', /unnest\(string_to_array\(z\.localities, ','\)\)/.test(sql) && /lower\(btrim\(loc\)\)/.test(sql));
-  check('a delivery matches on suburb AND state', /sz\.suburb = lower\(btrim\(dj\.suburb\)\) AND sz\.state = dj\.state/.test(sql));
+  check('suburbs come from the postcode list localities (split on commas; blanks ignored; normalised)', /unnest\(string_to_array\(z\.localities, ','\)\)/.test(sql) && /btrim\(loc\) <> ''/.test(sql) && /lower\(loc\)/.test(sql));
+  check('a delivery matches on normalised suburb AND state; a blank suburb never matches', /lower\(dj\.suburb\)/.test(sql) && /sz\.state = dj\.state/.test(sql) && /NULLIF\(btrim\(dj\.suburb\), ''\) IS NOT NULL/.test(sql));
+  check('review m: Mt/Mount and St/Saint are folded', /'mount'/.test(sql) && /'saint'/.test(sql));
   check('before delivery.postcode exists (P41 / 0024): never names it', !/postcode = /.test(sql.replace(/z\.postcode/g, '')) && !/dd\.postcode/.test(sql));
   const withPc = deliveryZonesSql(true).replace(/\s+/g, ' ');
-  check('once it exists: a delivery\'s postcode is matched first, suburb + state only when it has none', /dd\.postcode/.test(withPc) && /COALESCE\(pz\.zones, sz\.zones\)/.test(withPc));
-  check('two zones for one suburb → the dearer zone of the ACTIVE rate version', /status = 'active'/.test(sql) && /ORDER BY zr\.base_price DESC NULLS LAST/.test(sql));
+  check('once it exists: a delivery\'s postcode is matched first (padded to 4 digits), suburb + state only when it has none', /lpad\(btrim\(dd\.postcode::text\), 4, '0'\)/.test(withPc) && /COALESCE\(pz\.zones, sz\.zones\)/.test(withPc));
+  check('review I1: two zones → the dearer by the calculator\'s rule (price, else guide figure) in the ACTIVE version', /status = 'active'/.test(sql) && /ORDER BY COALESCE\(zr\.base_price, zr\.guide_figure, 0\) DESC/.test(sql));
+  check('review I2: single-item cost scaled by the item\'s size factor before comparing with the treadmill carrier cost', /delivery_category_factor/.test(sql) && /avg\(djz\.cost \/ djz\.factor\)/.test(sql));
   check('carrier cost compared with the zone\'s carrier cost reference (like for like), customer price shown too', /carrier_cost_ref/.test(sql) && /base_price/.test(sql));
   check('jobs in two possible zones are counted (shown on screen)', /cardinality\(m\.zones\) > 1/.test(sql));
   check('read-only: no INSERT / UPDATE / DELETE', !/\b(INSERT|UPDATE|DELETE)\b/i.test(sql));
@@ -52,6 +54,35 @@ console.log('\nshapeZones');
   check('coverage: matched / total jobs and jobs in two possible zones', z.coverage.matched_jobs === 155 && z.coverage.total_jobs === 170 && z.coverage.multi_zone_jobs === 4, JSON.stringify(z.coverage));
   check('too few single-item jobs (< 3) → no drift', shapeZones([{ ...rows[1], single_jobs: '2' }]).zones[0].flag === 'too-few');
   check('no rows → empty zones, zero coverage', JSON.stringify(shapeZones([]).coverage) === JSON.stringify({ matched_jobs: 0, total_jobs: 0, multi_zone_jobs: 0 }));
+}
+
+console.log('\nreview I3: end to end through handleDirector');
+{
+  process.env.JWT_SECRET = process.env.JWT_SECRET || 'p10-smoke';
+  const jwt = (await import('jsonwebtoken')).default;
+  const auth = `Bearer ${jwt.sign({ id: 'GS', roles: ['superadmin'] }, process.env.JWT_SECRET)}`;
+  const run = async ({ ready, hasPc }) => {
+    const sql = [];
+    const client = { async query(t) {
+      const s = String(t); sql.push(s);
+      if (/AS zones_ready/.test(s)) return { rows: [{ zones_ready: ready, has_postcode: hasPc }] };
+      if (/FROM djz/.test(s)) return { rows: [{ zone_key: 'melbourne-metro', zone_name: 'Melbourne Metro', mode: 'fixed', base_price: '309', carrier_cost_ref: '258', jobs: '3', multi_zone_jobs: '0', single_jobs: '3', single_avg_cost: '250', jobs_both: '0', both_cost: '0', both_charged: '0', has_rates: '1' }] };
+      if (/^\s*(BEGIN|COMMIT|ROLLBACK)/.test(s)) return { rows: [] };
+      if (/excluded_collects/.test(s)) return { rows: [{ excluded_collects: '0' }] };
+      if (/(INSERT|UPDATE|DELETE)\b/.test(s.replace(/--.*$/gm, ''))) throw new Error('write in the Director!');
+      return { rows: [] };
+    } };
+    const res = { statusCode: 200, setHeader() {}, status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; return this; } };
+    await D.handleDirector({ method: 'GET', query: { resource: 'deliveries', from: '2025-07-01', to: '2026-06-30' }, headers: { authorization: auth } }, res, client);
+    return { res, sql };
+  };
+  const a = await run({ ready: true, hasPc: true });
+  check('tables ready + delivery.postcode → the postcode variant runs and by_zone is returned', a.res.statusCode === 200 && a.sql.some((s) => /FROM djz/.test(s) && /dd\.postcode/.test(s)) && a.res.body.by_zone?.zones?.[0]?.zone_name === 'Melbourne Metro' && a.res.body.by_zone.coverage.matched_jobs === 3, JSON.stringify(a.res.body?.by_zone));
+  check('…inside the READ ONLY transaction, the readiness check before the zone query', a.sql[0] === 'BEGIN TRANSACTION READ ONLY' && a.sql.findIndex((s) => /zones_ready/.test(s)) < a.sql.findIndex((s) => /FROM djz/.test(s)));
+  const b = await run({ ready: true, hasPc: false });
+  check('no delivery.postcode yet → the suburb-only variant (never names dd.postcode)', b.sql.some((s) => /FROM djz/.test(s)) && !b.sql.some((s) => /dd\.postcode/.test(s)));
+  const c = await run({ ready: false, hasPc: false });
+  check('zone tables absent → no zone query, by_zone null, page still loads', c.res.statusCode === 200 && !c.sql.some((s) => /FROM djz/.test(s)) && c.res.body.by_zone === null);
 }
 
 console.log('\nwiring');

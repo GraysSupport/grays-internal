@@ -444,6 +444,7 @@ describe("Director's View — deliveries & removalists (G22c)", () => {
     expect(melb).toHaveTextContent('$258');
     expect(melb).toHaveTextContent('$309');
     expect(melb).toHaveTextContent(/within 10%/i);
+    expect(within(t).getByRole('columnheader', { name: /treadmill-equivalent/i })).toBeInTheDocument();
     expect(within(t).getByRole('row', { name: 'VIC Regional' })).toHaveTextContent(/−13%.*refresh/i);
     expect(within(t).getByRole('row', { name: 'Not matched to a zone' })).toHaveTextContent('29');
     expect(within(region).getByText(/149 of 178 jobs matched to a zone/i)).toBeInTheDocument();
