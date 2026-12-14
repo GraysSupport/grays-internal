@@ -32,3 +32,19 @@ export function melbourneTime(iso) {
   if (Number.isNaN(d.getTime())) return '';
   return d.toLocaleString('en-AU', { timeZone: 'Australia/Melbourne', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 }
+
+/**
+ * P18: the superadmin dashboard "Website drift" tile, from the stored weekly report
+ * (GET /api/website-stock?resource=report). null when there is no report → the tile is hidden.
+ * Differences = products whose website stock differs + products not on the website.
+ * @returns {null | { count: number, text: string, when: string, partial: boolean }}
+ */
+export function driftTileSummary(report) {
+  if (!report) return null;
+  const c = report.counts;
+  const count = c && (Number.isFinite(c.mismatches) || Number.isFinite(c.notOnWebsite))
+    ? (Number(c.mismatches) || 0) + (Number(c.notOnWebsite) || 0)
+    : (Array.isArray(report.rows) ? report.rows.length : 0);
+  const text = count === 0 ? 'No differences' : count === 1 ? '1 difference' : `${count} differences`;
+  return { count, text, when: melbourneTime(report.checkedAt || report.createdAt), partial: report.status === 'partial' };
+}
