@@ -91,6 +91,8 @@ function makeClient({ failOn = null } = {}) {
       if (/AS new_customers/i.test(sql)) return { rows: [{ customers: '200', individual: '120', business: '70', new_customers: '150', history_from: '2025-05-09T00:00:00Z' }] };
       if (/AS wo_state/i.test(sql)) return { rows: [{ wo_state: 'VIC', workorders: '100', sales: '400000.00' }, { wo_state: null, workorders: '2', sales: '0' }] };
       if (/AS fw_ready/i.test(sql)) return { rows: [{ fw_ready: !failOn || !failOn.test('free_weight_variants') }] };
+      // P11: customers.state not migrated in this fixture → the delivery-state query (unchanged behaviour).
+      if (/attname = 'state'/i.test(sql)) return { rows: [{ ready: false }] };
       if (/AS fw_value_cost/i.test(sql)) return { rows: [{ fw_units: '40', fw_units_costed: '30', fw_value_cost: '1795.00' }] };
       // G22b — products, earnings and profit.
       if (/GROUP BY lines\.sku/i.test(sql)) {
