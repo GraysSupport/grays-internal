@@ -421,6 +421,43 @@ describe("Director's View — deliveries & removalists (G22c)", () => {
     expect(within(zones).getByRole('row', { name: /VIC/ })).toHaveTextContent(/several card zones/i);
   });
 
+  test('P10: by delivery zone — drift vs the zone carrier cost, customer price, unmatched row and coverage', async () => {
+    login(['superadmin']);
+    const withZones = { ...DELIVERIES, by_zone: {
+      zones: [
+        { zone_key: 'melbourne-metro', zone_name: 'Melbourne Metro', mode: 'fixed', price: 309, card_cost: 258, jobs: 134, multi_zone_jobs: 0, single_jobs: 70, single_avg_cost: 254.81, drift: -0.0124, flag: 'ok', jobs_both: 120, both_cost: 30000, both_charged: 33000, price_difference: 3000 },
+        { zone_key: 'vic-regional', zone_name: 'VIC Regional', mode: 'fixed', price: 509, card_cost: 405, jobs: 15, multi_zone_jobs: 0, single_jobs: 6, single_avg_cost: 353.25, drift: -0.1278, flag: 'drift', jobs_both: 10, both_cost: 4000, both_charged: 4500, price_difference: 500 },
+        { zone_key: null, zone_name: 'Not matched to a zone', mode: null, price: null, card_cost: null, jobs: 29, multi_zone_jobs: 0, single_jobs: 15, single_avg_cost: 762.48, drift: null, flag: 'no-card', jobs_both: 20, both_cost: 9000, both_charged: 9500, price_difference: 500 },
+      ],
+      coverage: { matched_jobs: 149, total_jobs: 178, multi_zone_jobs: 2 },
+    } };
+    global.fetch = jest.fn(async (url) => {
+      const u = String(url);
+      const json = u.includes('resource=deliveries') ? withZones : u.includes('resource=products') ? PRODUCTS : u.includes('sales-workorders') ? DRILL : SALES;
+      return { ok: true, status: 200, json: async () => json };
+    });
+    renderPage();
+    const region = await openDeliveries();
+    const t = within(region).getByRole('table', { name: /by delivery zone/i });
+    const melb = within(t).getByRole('row', { name: 'Melbourne Metro' });
+    expect(melb).toHaveTextContent('$255');
+    expect(melb).toHaveTextContent('$258');
+    expect(melb).toHaveTextContent('$309');
+    expect(melb).toHaveTextContent(/within 10%/i);
+    expect(within(t).getByRole('row', { name: 'VIC Regional' })).toHaveTextContent(/−13%.*refresh/i);
+    expect(within(t).getByRole('row', { name: 'Not matched to a zone' })).toHaveTextContent('29');
+    expect(within(region).getByText(/149 of 178 jobs matched to a zone/i)).toBeInTheDocument();
+    expect(within(region).getByText(/2 could be in two zones/i)).toBeInTheDocument();
+  });
+
+  test('P10: no zone figures (before the postcode list exists) → no zone table', async () => {
+    login(['superadmin']);
+    installAll();
+    renderPage();
+    const region = await openDeliveries();
+    expect(within(region).queryByRole('table', { name: /by delivery zone/i })).not.toBeInTheDocument();
+  });
+
   test('like-for-like carriers within one state', async () => {
     login(['superadmin']);
     installAll();

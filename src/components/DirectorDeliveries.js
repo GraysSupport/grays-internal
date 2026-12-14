@@ -133,6 +133,44 @@ export default function DirectorDeliveries({ period, compare }) {
             <Coverage>The rate card prices zones (e.g. Melbourne Metro / Outer / VIC Regional); deliveries only record a state, so a state is compared only when one card zone stands for it — ACT, Tasmania and NT, plus SA and WA against the Adelaide and Perth metro bases (regional jobs there push the average up).</Coverage>
           </div>
 
+          {/* P10 (owner approved 14 Dec 2026): each delivery mapped to its zone through the postcode list. */}
+          {d.by_zone && (
+            <div className="overflow-x-auto">
+              <table className="w-full border text-sm">
+                <caption className="px-2 py-1 text-left text-sm font-semibold">By delivery zone (single-item jobs vs the zone&apos;s carrier cost; active rates)</caption>
+                <thead className="bg-gray-100">
+                  <tr>
+                    {['Zone', 'Jobs', 'Single-item jobs', 'Avg single-item cost', 'Zone carrier cost', 'Drift', 'Customer price', 'Price difference'].map((h, i) => (
+                      <th key={h} className={`border px-2 py-1 ${i === 0 ? 'text-left' : 'text-right'}`}>{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {d.by_zone.zones.map((z) => (
+                    <tr key={z.zone_key || 'none'} aria-label={z.zone_name}>
+                      <th scope="row" className="border px-2 py-1 text-left font-normal">{z.zone_name}</th>
+                      <td className="border px-2 py-1 text-right">{fmtInt(z.jobs)}</td>
+                      <td className="border px-2 py-1 text-right">{fmtInt(z.single_jobs)}</td>
+                      <td className="border px-2 py-1 text-right">{formatDollars(z.single_avg_cost)}</td>
+                      <td className="border px-2 py-1 text-right">{z.card_cost ? formatDollars(z.card_cost) : '—'}</td>
+                      <td className={`border px-2 py-1 text-right ${z.flag === 'drift' ? 'font-semibold text-red-800' : ''}`}>
+                        {z.drift !== null && <span>{signedPct(z.drift)} </span>}
+                        {z.zone_key && <span className="text-xs">{z.flag === 'drift' && <span aria-hidden="true">⚠ </span>}{z.flag === 'no-card' ? 'no carrier cost for this zone' : ZONE_NOTE[z.flag]}</span>}
+                      </td>
+                      <td className="border px-2 py-1 text-right">{z.price ? formatDollars(z.price) : z.mode === 'quote' ? 'quote' : '—'}</td>
+                      <td className="border px-2 py-1 text-right">{z.price_difference === null ? '—' : formatDollars(z.price_difference)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <Coverage>
+                {fmtInt(d.by_zone.coverage.matched_jobs)} of {fmtInt(d.by_zone.coverage.total_jobs)} jobs matched to a zone by suburb and state (or postcode) on the postcode list
+                {d.by_zone.coverage.multi_zone_jobs > 0 && <>; {fmtInt(d.by_zone.coverage.multi_zone_jobs)} could be in two zones and are counted in the dearer one</>}
+                . Drift compares the average carrier cost of single-item jobs with the zone&apos;s carrier cost in the live rates; the customer price is what the quote calculator charges.
+              </Coverage>
+            </div>
+          )}
+
           <div className="overflow-x-auto">
             <table className="w-full border text-sm">
               <caption className="px-2 py-1 text-left text-sm font-semibold">Like-for-like carriers (same state, single-item jobs)</caption>
