@@ -1172,7 +1172,12 @@ export default function WorkorderDetailPage() {
                             if (sku === 'OTHER') {
                               setPendingField(row.tempId, 'product_id', 'OTHER');
                               setPendingField(row.tempId, 'is_custom', true);
-                              if (!row.condition) setPendingField(row.tempId, 'condition', 'NA');
+                              // P39 review: a code pre-filled from the previous product doesn't belong
+                              // to a custom item — reset it to NA; a hand-chosen one is kept.
+                              if (!row.condition || row.condition_prefilled) {
+                                setPendingField(row.tempId, 'condition', 'NA');
+                                setPendingField(row.tempId, 'condition_prefilled', false);
+                              }
                             } else {
                               setPendingField(row.tempId, 'product_id', sku);
                               setPendingField(row.tempId, 'is_custom', false);

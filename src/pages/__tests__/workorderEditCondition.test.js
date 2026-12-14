@@ -38,7 +38,7 @@ function installFetch() {
     let body = [];
     if (u.startsWith('/api/workorder?id=')) body = WO;
     else if (u.startsWith('/api/products')) body = PRODUCTS;
-    else if (u.startsWith('/api/workorder?technicians')) body = [{ id: 'ED', name: 'Eden' }];
+    else if (u.startsWith('/api/users')) body = [{ id: 'ED', name: 'Eden' }];
     return { ok: true, status: 200, json: async () => body };
   });
 }
@@ -104,6 +104,28 @@ describe('workorder edit screen — + Add Product', () => {
     expect(condition()).toHaveValue('CS');
     await pick('NONE-1');
     expect(condition()).toHaveValue('New');
+  });
+  test('OTHER after a pre-filled pick → NA (the old product\'s code is not carried over)', async () => {
+    login(); installFetch(); openPage();
+    const { pick, condition } = await addRow();
+    await pick('AT-1');
+    await pick('OTHER — Custom item');
+    expect(condition()).toHaveValue('NA');
+  });
+  test('Save sends the pre-filled condition, never the screen-only flag', async () => {
+    login(); installFetch(); openPage();
+    const { row, pick } = await addRow();
+    await pick('CS-1');
+    const tech = within(row).getAllByRole('combobox')[1];
+    await within(tech).findByText('ED — Eden');
+    fireEvent.change(tech, { target: { value: 'ED' } });
+    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+    await new Promise((r) => setTimeout(r, 0));
+    const put = global.fetch.mock.calls.find(([, o]) => o && o.method === 'PUT');
+    expect(put).toBeTruthy();
+    const body = JSON.parse(put[1].body);
+    expect(body.add_items[0]).toEqual(expect.objectContaining({ product_id: 'CS-1', condition: 'CS' }));
+    expect(body.add_items[0]).not.toHaveProperty('condition_prefilled');
   });
   test('a condition chosen by hand is kept when re-picking a product with none', async () => {
     login(); installFetch(); openPage();
