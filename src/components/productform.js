@@ -1,9 +1,18 @@
 import { useEffect, useState } from 'react';
 import { CONDITION_OPTIONS } from '../utils/productCondition'; // P34
+import { DELIVERY_CATEGORY_OPTIONS } from '../utils/deliveryCategory'; // P42
 
 // P34: a product loaded before database update 0020 has no `condition` key — then the field is
 // hidden and never sent. On create, and once 0020 is applied, it shows ('' = not set).
-const withCondition = (v) => (v && v.condition === null ? { ...v, condition: '' } : v);
+// P42: same for delivery_category (migration 0021). On create, blank = the server works it out
+// from the product name.
+const withCondition = (v) => {
+  if (!v) return v;
+  let out = v;
+  if (out.condition === null) out = { ...out, condition: '' };
+  if (out.delivery_category === null) out = { ...out, delivery_category: '' };
+  return out;
+};
 
 export default function ProductForm({ initialValues, onSubmit, submitLabel = 'Save' }) {
   const [form, setForm] = useState(withCondition(initialValues) || {
@@ -13,8 +22,10 @@ export default function ProductForm({ initialValues, onSubmit, submitLabel = 'Sa
     stock: '',
     price: '',
     condition: '',
+    delivery_category: '',
   });
   const showCondition = !initialValues || Object.prototype.hasOwnProperty.call(initialValues, 'condition');
+  const showCategory = !initialValues || Object.prototype.hasOwnProperty.call(initialValues, 'delivery_category');
   const [brands, setBrands] = useState([]);
 
   useEffect(() => {
@@ -113,9 +124,28 @@ export default function ProductForm({ initialValues, onSubmit, submitLabel = 'Sa
           </select>
         </div>
       )}
+      {showCategory && (
+        <div>
+          <label htmlFor="product-delivery-category" className="mb-1 block text-sm font-semibold text-gray-900">Delivery category</label>
+          <select
+            id="product-delivery-category"
+            name="delivery_category"
+            value={form.delivery_category ?? ''}
+            onChange={handleChange}
+            className="w-full px-3 py-2 border rounded"
+          >
+            <option value="">{initialValues ? 'Not set' : 'Work it out from the name'}</option>
+            {DELIVERY_CATEGORY_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>{o.label}</option>
+            ))}
+          </select>
+          <p className="mt-1 text-xs text-gray-700">Used to price delivery quotes.</p>
+        </div>
+      )}
+      {/* P40 (14 Dec 2026): Brand Red #B50B1D, the portal's only primary colour (was blue). */}
       <button
         type="submit"
-        className="bg-blue-500 text-white w-full py-2 rounded hover:bg-blue-600"
+        className="bg-[#B50B1D] text-white w-full py-2 rounded hover:bg-[#8f0917]"
       >
         {submitLabel}
       </button>

@@ -5,7 +5,8 @@ import DispatchEvidencePanel from '../components/DispatchEvidencePanel';
 import { BeforePhotosPanel } from '../components/BeforePhotos';
 import { authHeaders, getRoles, hasAnyRole } from '../utils/auth';
 import { endExpiredSession } from '../utils/session';
-import { LOT_TRACKER_ROLES, looksLikeLotNumber, formatWhen } from '../utils/lotTracker';
+import { LOT_TRACKER_ROLES, looksLikeLotNumber, formatWhen, isPrintableLot, journeyLabel, labelsToPrint } from '../utils/lotTracker';
+import { printLotLabels } from '../utils/lotLabels'; // P44: same HL-M6 80 × 50 mm sticker as the Collection page
 import { currentUserIsWorkshop } from '../utils/workshopAccess';
 import { AUDIO_SUBS, CHECK_ITEMS, signOffLine, lastSavedLine } from '../utils/techChecklist';
 
@@ -19,6 +20,10 @@ import { AUDIO_SUBS, CHECK_ITEMS, signOffLine, lastSavedLine } from '../utils/te
 // Same scanner as the public /scan page on the login screen — but this is the LOGGED-IN view:
 // it shows customer and workshop detail, so it is admin + superadmin only and reads
 // GET /api/lots?resource=journey (lib/lotJourney.js), not the public lookup. Read-only.
+//
+// P44 (owner, 14 Dec 2026): print the lot sticker from here — "Print label" in the journey and
+// per search result, plus "Print all shown" for the ticked results. Void lots can't be printed.
+// Printing only opens the browser's print dialog; nothing is saved. Never on the public /scan.
 
 const STATUS_CLS = {
   'Written Off': 'bg-red-100 text-red-800', // G23: was Sold (owner, 30 Oct 2026)
@@ -46,6 +51,23 @@ function Section({ title, empty, children }) {
         ? <dl className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">{children}</dl>
         : <p className="mt-2 text-sm text-gray-600">{empty}</p>}
     </section>
+  );
+}
+
+// P44: print one lot's sticker. Disabled with "Void lot" for a Void lot.
+function PrintLabelButton({ lot, label, small = false }) {
+  const printable = isPrintableLot(lot);
+  return (
+    <button
+      type="button"
+      aria-label={printable ? `Print label for ${lot.lot_number}` : `Void lot ${lot.lot_number}, can’t be printed`}
+      disabled={!printable}
+      onClick={() => { if (printable) printLotLabels([label]); }}
+      className={`shrink-0 rounded-md border bg-white font-medium hover:bg-gray-50 disabled:cursor-not-allowed disabled:text-gray-500 disabled:hover:bg-white ${small ? 'min-h-[32px] px-2 py-1 text-xs' : 'px-3 py-1.5 text-sm'}`}
+      title={printable ? 'Print the 80 × 50 mm lot sticker' : 'Void lots can’t be printed'}
+    >
+      {printable ? 'Print label' : 'Void lot'}
+    </button>
   );
 }
 
@@ -107,7 +129,10 @@ function Journey({ journey }) {
               {product.brand ? `${product.brand} · ` : ''}SKU <span className="font-mono">{product.sku}</span>
             </div>
           </div>
-          <span className={`rounded px-2 py-1 text-sm font-medium ${STATUS_CLS[lot.status] || 'bg-gray-100 text-gray-700'}`}>{lot.status}</span>
+          <div className="flex items-center gap-2">
+            <PrintLabelButton lot={lot} label={journeyLabel(journey)} />
+            <span className={`rounded px-2 py-1 text-sm font-medium ${STATUS_CLS[lot.status] || 'bg-gray-100 text-gray-700'}`}>{lot.status}</span>
+          </div>
         </div>
         <dl className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Field label="Serial number">{lot.serial_number ? <span className="font-mono">{lot.serial_number}</span> : 'Not recorded'}</Field>
@@ -229,6 +254,20 @@ export default function LotTrackerPage() {
   const [loading, setLoading] = useState(false);
   const [camera, setCamera] = useState(false);
   const [view, setView] = useState(null); // { journey } | { results, q } | { notFound } | { error }
+  // P44: which search results are ticked for "Print all shown" — every printable one by default.
+  // Kept per lookup (each search makes a new `view`), so a new search starts with everything
+  // printable ticked again — even if the server's list happens to be identical.
+  const results = view?.results;
+  const [tickState, setTickState] = useState({ for: null, set: new Set() });
+  const ticked = useMemo(() => (
+    tickState.for === view ? tickState.set : new Set((results || []).filter(isPrintableLot).map((r) => r.lot_number))
+  ), [tickState, view, results]);
+  const toggleTick = useCallback((lotNumber) => {
+    const next = new Set(ticked);
+    if (next.has(lotNumber)) next.delete(lotNumber); else next.add(lotNumber);
+    setTickState({ for: view, set: next });
+  }, [ticked, view]);
+  const toPrint = useMemo(() => labelsToPrint(results, ticked), [results, ticked]);
   const inputRef = useRef(null);
   const latestRef = useRef(0); // only the most recent lookup may update the screen
   // The lot lives in the URL (?lot=L00042) so a journey can be bookmarked, shared and reloaded.
@@ -357,20 +396,45 @@ export default function LotTrackerPage() {
 
         {!loading && view?.results && (
           <section className="mt-6 rounded-xl border bg-white p-4">
-            <h2 className="text-base font-semibold">
-              {view.results.length === 0 ? `No lots match “${view.q}”.` : `Lots matching “${view.q}”`}
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base font-semibold">
+                {view.results.length === 0 ? `No lots match “${view.q}”.` : `Lots matching “${view.q}”`}
+              </h2>
+              {view.results.length > 0 && (
+                <button
+                  type="button"
+                  disabled={toPrint.length === 0}
+                  onClick={() => printLotLabels(toPrint)}
+                  className="rounded-md px-3 py-1.5 text-sm font-medium text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                  style={{ backgroundColor: '#B50B1D' }}
+                >
+                  Print all shown ({toPrint.length})
+                </button>
+              )}
+            </div>
             {view.results.length > 0 && (
               <ul aria-label="Search results" className="mt-3 divide-y">
                 {view.results.map((r) => (
-                  <li key={r.lot_number}>
-                    <button type="button" onClick={() => setParams({ lot: r.lot_number })} className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 py-2 text-left hover:bg-gray-50">
+                  <li key={r.lot_number} className="flex items-center gap-2">
+                    {/* p-2 around a 20 px box → a 36 px tap target, so a miss doesn't open the journey */}
+                    <label className="shrink-0 cursor-pointer p-2">
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${r.lot_number}`}
+                        className="block h-5 w-5"
+                        checked={ticked.has(r.lot_number)}
+                        disabled={!isPrintableLot(r)}
+                        onChange={() => toggleTick(r.lot_number)}
+                      />
+                    </label>
+                    <button type="button" onClick={() => setParams({ lot: r.lot_number })} className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 py-2 text-left hover:bg-gray-50">
                       <span className="font-mono font-semibold">{r.lot_number}</span>
                       <span className="min-w-0 flex-1 text-sm">{r.product_name || r.product_sku}</span>
                       {r.serial_number && <span className="text-xs text-gray-600">serial {r.serial_number}</span>}
                       {r.invoice_id && <span className="text-xs text-gray-600">invoice {r.invoice_id}</span>}
                       <span className={`rounded px-2 py-0.5 text-xs font-medium ${STATUS_CLS[r.status] || 'bg-gray-100 text-gray-700'}`}>{r.status}</span>
                     </button>
+                    <PrintLabelButton small lot={r} label={{ lot_number: r.lot_number, product_sku: r.product_sku, product_name: r.product_name }} />
                   </li>
                 ))}
               </ul>

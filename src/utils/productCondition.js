@@ -27,6 +27,17 @@ export function conditionForPickedProduct(product, current, prefilled = false) {
   return { condition: current ?? '', prefilled: false };
 }
 
+/**
+ * P39 (owner approved 14 Dec 2026): the same rule on the workorder EDIT screen's "+ Add Product"
+ * row. That row starts on 'New' and its select has no "Not set" option, so where Create would
+ * clear a stale pre-filled code to '' the edit row goes back to its own default instead.
+ */
+export const EDIT_ROW_DEFAULT_CONDITION = 'New';
+export function conditionForEditRowPick(product, row) {
+  const picked = conditionForPickedProduct(product, row?.condition, row?.condition_prefilled);
+  return picked.condition ? picked : { condition: EDIT_ROW_DEFAULT_CONDITION, prefilled: false };
+}
+
 /** Products filter: '' = all, 'missing' = no condition, else that code. */
 export function matchesConditionFilter(product, filter) {
   if (!filter) return true;
