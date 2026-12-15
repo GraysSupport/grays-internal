@@ -12,6 +12,7 @@ import { activityLine } from '../../../utils/activityLine'; // G25
 import WebsiteStockPanel from '../../../components/WebsiteStockPanel'; // G25 increment 2
 import { shouldMarkEcomAutoSeen, markEcomAutoSeen } from '../../../utils/ecomAutoTicked'; // GS one-time popup
 import { conditionForEditRowPick, EDIT_ROW_DEFAULT_CONDITION } from '../../../utils/productCondition'; // P39
+import { canShowToBeBookedPopup, markToBeBookedSeen } from '../../../utils/toBeBookedPopup'; // P43
 
 /**
  * G3: per-unit lot slots for a workorder item.
@@ -385,6 +386,14 @@ export default function WorkorderDetailPage() {
     // A failed call (offline / expired login) is allowed to try again on the next load of this page.
     markEcomAutoSeen(sentFor).then((ok) => { if (!ok && ecomAutoSeenSent.current === sentFor) ecomAutoSeenSent.current = null; });
   }, [wo, isGS]);
+  // P43: opening a completed workorder clears its "to be booked" popup entry for THIS user
+  // (superadmin / logistics only; the server re-checks roles from the login token).
+  const tbbSeenSent = useRef(null);
+  useEffect(() => {
+    if (!wo || wo.status !== 'Completed' || !canShowToBeBookedPopup() || tbbSeenSent.current === wo.workorder_id) return;
+    tbbSeenSent.current = wo.workorder_id; // once per workorder per visit (best-effort, no retry loop)
+    markToBeBookedSeen({ workorderId: wo.workorder_id });
+  }, [wo]);
   // G17 (Nick, 19 Oct 2026): technicians, the workshop role and the WK kiosk see the job, not the
   // money, and may only change item status (never Canceled) and serials. The server enforces the
   // same rules (lib/workshopAccess.js); this decides what to show.
