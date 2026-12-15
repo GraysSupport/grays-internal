@@ -8,6 +8,7 @@ import ProductLotsModal from '../../components/ProductLotsModal';
 import { getRoles, hasAnyRole } from '../../utils/auth';
 import { LOT_TRACKER_ROLES } from '../../utils/lotTracker';
 import FreeWeightsTab from '../../components/FreeWeightsTab';
+import BrandNewTab from '../../components/BrandNewTab'; // P35
 import WebsiteDriftReport from '../../components/WebsiteDriftReport';
 import WebsiteGoLiveChecklist from '../../components/WebsiteGoLiveChecklist'; // P27
 import { currentUserIsWorkshop } from '../../utils/workshopAccess';
@@ -22,6 +23,7 @@ import { DELIVERY_CATEGORY_OPTIONS, deliveryCategoryLabel, isDeliveryCategory, m
 const TABS = [
   { key: 'current', label: 'Current stock' },
   { key: 'free-weights', label: 'Brand New Free Weights' },
+  { key: 'brand-new', label: 'Brand New' }, // P35: condition New + supplier stock (separate from ours)
   { key: 'website-drift', label: 'Website drift', superadminOnly: true },
 ];
 const TAB_KEYS = TABS.map((t) => t.key);
@@ -273,6 +275,11 @@ export default function ProductsPage() {
             <h2 className="mb-4 text-center text-xl font-bold">Website drift</h2>
             <WebsiteGoLiveChecklist />
             <WebsiteDriftReport />
+          </div>
+        ) : tab === 'brand-new' ? (
+          <div role="tabpanel" id="products-panel-brand-new" aria-labelledby="products-tab-brand-new">
+            <h2 className="mb-4 text-center text-xl font-bold">Brand New (supplier) stock</h2>
+            <BrandNewTab />
           </div>
         ) : tab === 'free-weights' ? (
           <div role="tabpanel" id="products-panel-free-weights" aria-labelledby="products-tab-free-weights">

@@ -18,6 +18,7 @@ import lotsHandler from '../lib/handlers/lots.js';
 import evidenceHandler from '../lib/handlers/evidence.js';
 import { handleDirector } from '../lib/director.js';
 import { handleFreeWeights } from '../lib/freeWeights.js';
+import { handleBrandNew } from '../lib/brandNew.js'; // P35
 import { handleProducts } from '../lib/products.js'; // SEC1
 import { handleAccessLog } from '../lib/accessLog.js'; // SEC1
 import { buildJourney } from '../lib/customerJourney.js';
@@ -144,6 +145,9 @@ export default async function handler(req, res) {
       // G21 Brand New Free Weights stock. Query-form routes (?resource=), token-gated.
       case 'free-weights':
         return handleFreeWeightsRoute(req, res);
+      // P35: Brand New tab — supplier stock kept separate from warehouse stock. One segment.
+      case 'brand-new':
+        return handleBrandNew(req, res, { getClient: getClientWithTimezone });
       // G22 Director's View — superadmin only, read-only. Query-form routes (?resource=).
       case 'director':
         return handleDirectorRoute(req, res);
