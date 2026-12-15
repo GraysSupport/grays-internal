@@ -93,6 +93,8 @@ function makeClient({ failOn = null } = {}) {
       if (/AS fw_ready/i.test(sql)) return { rows: [{ fw_ready: !failOn || !failOn.test('free_weight_variants') }] };
       // P10: zone tables not present in this fixture → no zone figures (G22c behaviour unchanged).
       if (/AS zones_ready/i.test(sql)) return { rows: [{ zones_ready: false, has_postcode: false }] };
+      // P11: customers.state not migrated in this fixture → the delivery-state query (unchanged behaviour).
+      if (/attname = 'state'/i.test(sql)) return { rows: [{ ready: false }] };
       if (/AS fw_value_cost/i.test(sql)) return { rows: [{ fw_units: '40', fw_units_costed: '30', fw_value_cost: '1795.00' }] };
       // G22b — products, earnings and profit.
       if (/GROUP BY lines\.sku/i.test(sql)) {

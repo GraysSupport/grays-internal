@@ -303,7 +303,7 @@ export default function DeliveryQuotePage() {
                       {q.lines.map((l, i) => (
                         <tr key={i}>
                           <td className="border px-2 py-1">{l.label}</td>
-                          <td className="border px-2 py-1">{l.category_label || 'No category — priced as a treadmill'}</td>
+                          <td className="border px-2 py-1">{l.category_label || 'No category — priced as a treadmill'}{l.category_label && l.guessed ? ' (from the name — please check)' : ''}</td>
                           <td className="border px-2 py-1 text-center">×{Number(l.factor).toFixed(2)}</td>
                           <td className="border px-2 py-1 text-center">{Math.round(l.share * 100)}%</td>
                         </tr>

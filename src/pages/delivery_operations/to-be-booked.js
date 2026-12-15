@@ -5,6 +5,7 @@ import toast from 'react-hot-toast';
 import DeliveryTabs from '../../components/DeliveryTabs';
 import { carrierColor } from '../../utils/carrierColors';
 import DeliveryBoardNotes from '../../components/DeliveryBoardNotes';
+import ToBeBookedPopup from '../../components/ToBeBookedPopup'; // P43
 import { DispatchEvidenceButton } from '../../components/DispatchEvidencePanel';
 import { authHeaders, getRoles, hasAnyRole } from '../../utils/auth';
 import { currentUserIsWorkshop, identityHeaders } from '../../utils/workshopAccess';
@@ -977,6 +978,9 @@ function ToBeBookedDeliveriesPage() {
       </div>
 
       <DeliveryTabs />
+
+      {/* P43: one-time "Recently completed — to be booked" popup (superadmin + logistics; per user). */}
+      <ToBeBookedPopup suppressed={!!bookingSms} onOpen={(d) => navigate(`/delivery_operations/workorder/${d.workorder_id}`)} />
 
       {/* F8b: nothing is texted to a customer until this is answered. */}
       <BookingSmsPanel

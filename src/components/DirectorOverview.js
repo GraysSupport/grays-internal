@@ -106,8 +106,9 @@ export default function DirectorOverview({ period, compare, onOpen }) {
               <Coverage>New = their first workorder is in this period; history starts {formatWhen(d.customers.history_from, true)}, so early periods show most customers as new.</Coverage>
             </div>
             <div className="rounded-lg border bg-gray-50 p-3">
-              <h3 className="text-sm font-semibold">Sales by delivery state</h3>
-              <ul aria-label="Sales by delivery state" className="mt-1 space-y-1">
+              {/* P11: the customer's own state once customers carry one (migration 0027). */}
+              <h3 className="text-sm font-semibold">{d.state_source ? 'Sales by state' : 'Sales by delivery state'}</h3>
+              <ul aria-label={d.state_source ? 'Sales by state' : 'Sales by delivery state'} className="mt-1 space-y-1">
                 {d.states.map((s) => (
                   <li key={s.state} className="flex items-center gap-2 text-sm">
                     <span className="w-24 shrink-0 truncate">{s.state}</span>
@@ -117,7 +118,11 @@ export default function DirectorOverview({ period, compare, onOpen }) {
                 ))}
                 {d.states.length === 0 && <li className="text-sm text-gray-600">No workorders in this period.</li>}
               </ul>
-              <Coverage>By the workorder&apos;s delivery state — customers have no state of their own.</Coverage>
+              {d.state_source ? (
+                <Coverage>By the customer&apos;s own state for {fmtInt(d.state_source.from_customer)} of {fmtInt(d.state_source.total)} workorders; the rest use the workorder&apos;s delivery state.</Coverage>
+              ) : (
+                <Coverage>By the workorder&apos;s delivery state — customers have no state of their own.</Coverage>
+              )}
             </div>
           </div>
           <Coverage>

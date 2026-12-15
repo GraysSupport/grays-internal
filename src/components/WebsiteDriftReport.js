@@ -1,5 +1,5 @@
 // src/components/WebsiteDriftReport.js — G25c: superadmin "Website drift" tab on the Products page.
-// Shows the latest weekly report (written by the daily job on Mondays) and a "Check now" button
+// Shows the latest weekly report (written Monday mornings by its own cron, P25) and a "Check now" button
 // that runs the same comparison live. READ-ONLY: it lists differences for a human to review;
 // nothing here changes the website (no "Set website to portal" in this increment).
 
