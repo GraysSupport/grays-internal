@@ -550,6 +550,17 @@ describe("Director's View — business overview (G22d)", () => {
     expect(states).toHaveTextContent('$900,000');
   });
 
+  test("P11: once customers carry a state, it's 'Sales by state' with a coverage line", async () => {
+    login(['superadmin']);
+    installFetch({ overview: [200, { ...OVERVIEW, state_source: { from_customer: 400, total: 423 } }] });
+    renderPage();
+    const region = await overview();
+    const states = within(region).getByRole('list', { name: /^sales by state$/i });
+    expect(states).toHaveTextContent('VIC');
+    expect(within(region).getByText(/customer's own state for 400 of 423 workorders/i)).toBeInTheDocument();
+    expect(within(region).queryByText(/customers have no state of their own/i)).not.toBeInTheDocument();
+  });
+
   test('a tile opens its section', async () => {
     login(['superadmin']);
     const f = installFetch();
