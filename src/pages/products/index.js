@@ -273,7 +273,7 @@ export default function ProductsPage() {
             </button>
             <button
               onClick={() => setShowModal(true)}
-              className="bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600"
+              className="bg-[#B50B1D] text-white px-4 py-2 rounded hover:bg-[#8f0917]"
             >
               + Add Product
             </button>

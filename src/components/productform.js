@@ -113,9 +113,10 @@ export default function ProductForm({ initialValues, onSubmit, submitLabel = 'Sa
           </select>
         </div>
       )}
+      {/* P40 (14 Dec 2026): Brand Red #B50B1D, the portal's only primary colour (was blue). */}
       <button
         type="submit"
-        className="bg-blue-500 text-white w-full py-2 rounded hover:bg-blue-600"
+        className="bg-[#B50B1D] text-white w-full py-2 rounded hover:bg-[#8f0917]"
       >
         {submitLabel}
       </button>
