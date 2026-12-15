@@ -34,6 +34,28 @@ export function suburbOptions(matches, query, limit = 30) {
   return out;
 }
 
+/**
+ * P41: the postcode saved with a delivery — a full 4-digit postcode, else null (never a half-typed one).
+ * The form passes it only while the suburb + state + postcode are still exactly as picked from the list
+ * (review I1/I2: any hand edit after a pick drops it, so a postcode never disagrees with the suburb).
+ */
+export const postcodeForSave = (postcode) => (/^\d{4}$/.test(String(postcode ?? '').trim()) ? String(postcode).trim() : null);
+
+/**
+ * P41: the warning under Delivery Suburb when a typed suburb is not in the postcode list (free text is
+ * still allowed — this only asks staff to check the spelling). No warning once a place is picked, while
+ * the search for exactly this text is still running, or when the list can't be reached.
+ * @param {{ suburb: string, picked: boolean, search: { status: string, query: string }, options: { suburb: string }[] }} p
+ */
+export function placeListNote({ suburb, picked, search, options }) {
+  const typed = String(suburb || '').trim().toLowerCase();
+  if (picked || !typed) return null;
+  if (search?.status !== 'ready' || String(search.query || '').trim().toLowerCase() !== typed) return null;
+  // Review M3: an exact name typed by hand is fine, but only a picked place saves its postcode.
+  if ((options || []).some((o) => String(o.suburb || '').toLowerCase() === typed)) return 'Pick it from the list to save its postcode with the delivery.';
+  return 'Not in the postcode list — check the spelling or pick a suburb from the list. You can still save it as typed.';
+}
+
 /** Debounced lookup. status: idle | loading | ready | unavailable */
 export default function usePlaceSearch(query, { delay = 250 } = {}) {
   const [state, setState] = useState({ matches: [], status: 'idle', query: '' });
