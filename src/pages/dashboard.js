@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { driftTileSummary } from '../utils/websiteStockColumn'; // P18
 import toast from 'react-hot-toast';
 import { getRoles } from '../utils/auth';
 import { currentUserIsWorkshop, identityHeaders } from '../utils/workshopAccess';
@@ -67,6 +68,8 @@ export default function Dashboard() {
   // G19: sources that failed to load — their cards say "Not available" instead of a fake 0.
   const [failed, setFailed] = useState(() => new Set());
   const [loaded, setLoaded] = useState(false);
+  // P18: superadmin "Website drift" tile from the stored weekly report (null = hidden).
+  const [drift, setDrift] = useState(null);
 
   const navigate = useNavigate();
 
@@ -134,6 +137,21 @@ export default function Dashboard() {
     setUser(parsed);
     setLoading(false);
   }, [navigate]);
+
+  // P18: only a superadmin asks for the stored drift report (the server also refuses everyone else);
+  // read-only, never the live website. No report, a refusal or an error simply hides the tile.
+  useEffect(() => {
+    if (isWorkshop || !isSuperadmin) return undefined;
+    let alive = true;
+    (async () => {
+      try {
+        const res = await fetch('/api/website-stock?resource=report');
+        const data = await res.json().catch(() => null);
+        if (alive && res.ok) setDrift(driftTileSummary(data?.report));
+      } catch { /* tile stays hidden */ }
+    })();
+    return () => { alive = false; };
+  }, [isWorkshop, isSuperadmin]);
 
   useEffect(() => {
     // Workshop phone home (owner, 11 Dec 2026): workshop logins get quick links, not the numbers.
@@ -349,6 +367,20 @@ export default function Dashboard() {
                   {analyticsCard('Waitlist in Stock', shown('waitlist', waitlistWithStock), 'text-green-700', () => navigate('/waitlist?inStock=true'))}
                   {analyticsCard('Waitlist Coming In', shown('waitlist', waitlistComingIn), 'text-amber-700')}
                 </>
+              )}
+              {/* P18: superadmin only; hidden until a weekly report exists. */}
+              {isSuperadmin && drift && (
+                <Link
+                  to="/products?tab=website-drift"
+                  data-testid="drift-tile"
+                  aria-label={`${drift.label}. Open the Website drift report`}
+                  className={`block bg-gray-50 p-4 rounded shadow transition hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B50B1D] ${drift.warn ? 'text-amber-800' : ''}`}
+                >
+                  <h3 className="font-medium">Website drift</h3>
+                  <p className="text-2xl font-bold">{drift.text}</p>
+                  {drift.when && <p className="text-sm text-gray-700">checked {drift.when}</p>}
+                  {drift.notes.map((n) => <p key={n} className="text-sm font-medium">{n}</p>)}
+                </Link>
               )}
             </div>
           </div>

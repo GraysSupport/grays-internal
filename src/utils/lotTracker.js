@@ -26,3 +26,28 @@ export function formatWhen(at, dateOnly = false) {
   const d = new Date(at);
   return Number.isNaN(d.getTime()) ? '—' : DAY_TIME.format(d);
 }
+
+// P44 (owner, 14 Dec 2026): print lot stickers from the tracker — the same HL-M6 80 × 50 mm
+// sticker as the Collection page (src/utils/lotLabels.js printLotLabels). Void lots are never
+// printed, as on the Collection page's bulk print.
+
+/** A lot with a number that isn't Void. */
+export function isPrintableLot(lot) {
+  return Boolean(lot && lot.lot_number && String(lot.status || '') !== 'Void');
+}
+
+/** The sticker fields for the lot shown in the journey view. */
+export function journeyLabel(journey) {
+  return {
+    lot_number: journey?.lot?.lot_number,
+    product_sku: journey?.product?.sku,
+    product_name: journey?.product?.name,
+  };
+}
+
+/** Search results → the ticked, printable lots, in list order, as sticker fields. */
+export function labelsToPrint(results, ticked) {
+  return (results || [])
+    .filter((r) => isPrintableLot(r) && ticked?.has(r.lot_number))
+    .map((r) => ({ lot_number: r.lot_number, product_sku: r.product_sku, product_name: r.product_name }));
+}

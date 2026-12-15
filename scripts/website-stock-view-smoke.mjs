@@ -19,6 +19,7 @@ import { createWooClient } from '../lib/woocommerce.js';
 import { createMockWoo } from '../lib/woocommerce.mock.js';
 import { handleWebsiteStockCron } from '../lib/wooStockRetry.js';
 import jwt from 'jsonwebtoken';
+import { readFileSync } from 'node:fs'; // P25
 
 let passed = 0;
 function check(name, cond, detail) {
@@ -190,7 +191,8 @@ async function main() {
   const sample = mockWebsiteFromPortal(PORTAL);
   check('mock sample is deterministic', JSON.stringify(sample) === JSON.stringify(mockWebsiteFromPortal(PORTAL)));
 
-  // 8. cron: the drift path is CRON_SECRET-checked; the daily job runs the report on Mondays
+  // 8. cron: the drift path is CRON_SECRET-checked. P25 (15 Dec 2026): the weekly report has its own
+  //    cron slot (/api/website-stock-drift) — the daily job never runs it any more.
   const dres = fakeRes();
   await handleWebsiteStockDrift({ method: 'GET', headers: {} }, dres, { getClient, env: { ...ENV, CRON_SECRET: 's3' } });
   check('drift cron path without the secret → 401', dres.statusCode === 401);
@@ -201,18 +203,14 @@ async function main() {
   await handleWebsiteStockDrift({ method: 'GET', headers: { authorization: 'Bearer x' } }, dres3, { getClient, env: ENV });
   check('no CRON_SECRET configured → 503', dres3.statusCode === 503);
 
-  let reportRan = 0;
+  // P25: the daily job takes no report hook any more (review m4: no ignored options passed here).
   const cronRes = fakeRes();
   await handleWebsiteStockCron({ method: 'GET', headers: { authorization: 'Bearer s3' } }, cronRes, {
     getClient, env: { CRON_SECRET: 's3' }, run: async () => ({ skipped: true }),
-    now: new Date('2026-11-22T20:00:00Z'), driftReport: async () => { reportRan += 1; return { ok: true }; },
   });
-  check('daily job runs the drift report on Monday', reportRan === 1 && cronRes.body.drift?.ok === true, JSON.stringify(cronRes.body));
-  await handleWebsiteStockCron({ method: 'GET', headers: { authorization: 'Bearer s3' } }, fakeRes(), {
-    getClient, env: { CRON_SECRET: 's3' }, run: async () => ({ skipped: true }),
-    now: new Date('2026-11-23T20:00:00Z'), driftReport: async () => { reportRan += 1; return { ok: true }; },
-  });
-  check('… and not on other days', reportRan === 1);
+  check('P25: the daily job answers with the retry result only (no drift report)', cronRes.statusCode === 200 && !('drift' in cronRes.body), JSON.stringify(cronRes.body));
+  const cronSrc = (await import('node:fs')).readFileSync(new URL('../lib/wooStockRetry.js', import.meta.url), 'utf8');
+  check('… and its source no longer calls the drift report at all', !/runWeeklyDriftReport|driftReport\(/.test(cronSrc));
 
   // 10. review fixes (19 Nov 2026)
   const slow = { calls: 0, async findProductsBySkus(list) { slow.calls += 1; return []; } };
@@ -226,18 +224,15 @@ async function main() {
   const order = [];
   const cronRes2 = fakeRes();
   await handleWebsiteStockCron({ method: 'GET', headers: { authorization: 'Bearer s3' } }, cronRes2, {
-    getClient, env: { CRON_SECRET: 's3' }, now: new Date('2026-11-22T20:00:00Z'),
+    getClient, env: { CRON_SECRET: 's3' },
     run: async (c, opts) => { order.push(['run', opts.budgetMs]); return { ok: true }; },
-    driftReport: async (c, opts) => { order.push(['drift', opts.deadline]); return { ok: true }; },
   });
-  // 25 Nov 2026: with the full 45 s the report was left ~10 s (765 / 965 unread) — Mondays cap retries at 20 s.
-  check('Monday: stock retries run FIRST (capped at 20 s), the report after', order[0]?.[0] === 'run' && order[0][1] === 20000 && order[1]?.[0] === 'drift', JSON.stringify(order));
-  check('… and the report deadline is measured from the start, inside the 60 s limit', typeof order[1]?.[1] === 'number' && order[1][1] <= Date.now() + 52000);
+  // P25: the Monday cap (20 s, added 25 Nov 2026 to make room for the report) is gone with the report.
+  check('P25: retries get the full 45 s every day (the Monday 20 s cap is gone)', order.length === 1 && order[0]?.[0] === 'run' && order[0][1] === 45000, JSON.stringify(order));
   const tue = [];
   await handleWebsiteStockCron({ method: 'GET', headers: { authorization: 'Bearer s3' } }, fakeRes(), {
-    getClient, env: { CRON_SECRET: 's3' }, now: new Date('2026-11-23T20:00:00Z'),
+    getClient, env: { CRON_SECRET: 's3' },
     run: async (c, opts) => { tue.push(opts.budgetMs); return { ok: true }; },
-    driftReport: async () => ({ ok: true }),
   });
   check('other days: retries keep the full 45 s', tue[0] === 45000, JSON.stringify(tue));
 
