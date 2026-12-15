@@ -11,6 +11,7 @@ import { currentUserIsWorkshop, identityHeaders, WORKSHOP_ITEM_STATUSES } from '
 import { activityLine } from '../../../utils/activityLine'; // G25
 import WebsiteStockPanel from '../../../components/WebsiteStockPanel'; // G25 increment 2
 import { shouldMarkEcomAutoSeen, markEcomAutoSeen } from '../../../utils/ecomAutoTicked'; // GS one-time popup
+import { conditionForEditRowPick, EDIT_ROW_DEFAULT_CONDITION } from '../../../utils/productCondition'; // P39
 import { canShowToBeBookedPopup, markToBeBookedSeen } from '../../../utils/toBeBookedPopup'; // P43
 
 /**
@@ -639,7 +640,8 @@ export default function WorkorderDetailPage() {
         tempId: crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()),
         product_id: '',
         quantity: 1,
-        condition: 'New',
+        condition: EDIT_ROW_DEFAULT_CONDITION,
+        condition_prefilled: false, // P39: screen-only — true while the condition came from the product
         technician_id: '',
         is_custom: false,
         custom_description: '',
@@ -1179,10 +1181,22 @@ export default function WorkorderDetailPage() {
                             if (sku === 'OTHER') {
                               setPendingField(row.tempId, 'product_id', 'OTHER');
                               setPendingField(row.tempId, 'is_custom', true);
-                              if (!row.condition) setPendingField(row.tempId, 'condition', 'NA');
+                              // P39 review: a code pre-filled from the previous product doesn't belong
+                              // to a custom item — reset it to NA; a hand-chosen one is kept.
+                              if (!row.condition || row.condition_prefilled) {
+                                setPendingField(row.tempId, 'condition', 'NA');
+                                setPendingField(row.tempId, 'condition_prefilled', false);
+                              }
                             } else {
                               setPendingField(row.tempId, 'product_id', sku);
                               setPendingField(row.tempId, 'is_custom', false);
+                              // P39: pre-fill the condition from the product (still editable), same
+                              // rule as Create Workorder. Clearing the pick (sku '') leaves it alone.
+                              if (sku) {
+                                const picked = conditionForEditRowPick(products.find((p) => p.sku === sku), row);
+                                setPendingField(row.tempId, 'condition', picked.condition);
+                                setPendingField(row.tempId, 'condition_prefilled', picked.prefilled);
+                              }
                             }
                           }}
                         />
@@ -1229,7 +1243,10 @@ export default function WorkorderDetailPage() {
                         <select
                           className="border rounded px-2 py-1 w-full"
                           value={row.condition}
-                          onChange={(e) => setPendingField(row.tempId, 'condition', e.target.value)}
+                          onChange={(e) => {
+                            setPendingField(row.tempId, 'condition', e.target.value);
+                            setPendingField(row.tempId, 'condition_prefilled', false); // P39: chosen by hand — keep it
+                          }}
                         >
                           <option>New</option>
                           <option>Reco</option>
