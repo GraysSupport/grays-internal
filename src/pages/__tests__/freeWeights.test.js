@@ -569,27 +569,32 @@ describe('Products tabs — keyboard (P13)', () => {
     installFetch();
     renderPage('/products');
     await screen.findByText('LF-95T');
-    const [current, fw] = screen.getAllByRole('tab');
-    expect(screen.getAllByRole('tab')).toHaveLength(2);
+    // P35: a third tab, Brand New, follows Free Weights.
+    const [current, fw, bn] = screen.getAllByRole('tab');
+    expect(screen.getAllByRole('tab')).toHaveLength(3);
+    expect(bn).toHaveAccessibleName('Brand New');
     expect(current).toHaveAttribute('tabindex', '0');
     expect(fw).toHaveAttribute('tabindex', '-1');
     current.focus();
     fireEvent.keyDown(current, { key: 'ArrowRight' });
     expect(fw).toHaveFocus();
-    fireEvent.keyDown(fw, { key: 'ArrowRight' }); // wraps past the hidden drift tab
+    fireEvent.keyDown(fw, { key: 'ArrowRight' });
+    expect(bn).toHaveFocus();
+    fireEvent.keyDown(bn, { key: 'ArrowRight' }); // wraps past the hidden drift tab
     expect(current).toHaveFocus();
     fireEvent.keyDown(current, { key: 'End' });
-    expect(fw).toHaveFocus();
-    fireEvent.keyDown(fw, { key: 'Home' });
+    expect(bn).toHaveFocus();
+    fireEvent.keyDown(bn, { key: 'Home' });
     expect(current).toHaveFocus();
   });
 
-  test('superadmin: three tabs; ArrowRight from Website drift wraps to Current stock', async () => {
+  test('superadmin: four tabs; ArrowRight from Website drift wraps to Current stock', async () => {
     login(['superadmin']);
     const f = installFetch();
     renderPage('/products');
     await screen.findByText('LF-95T');
-    const [current, , drift] = screen.getAllByRole('tab');
+    const [current, , , drift] = screen.getAllByRole('tab');
+    expect(screen.getAllByRole('tab')).toHaveLength(4);
     expect(drift).toHaveAccessibleName('Website drift');
     current.focus();
     fireEvent.keyDown(current, { key: 'ArrowLeft' });

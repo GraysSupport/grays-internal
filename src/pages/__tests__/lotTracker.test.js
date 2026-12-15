@@ -334,8 +334,8 @@ describe('search', () => {
     type('treadmill');
     const list = await screen.findByRole('list', { name: 'Search results' });
     expect(urls(fetchMock)).toEqual(['/api/lots?resource=journey-search&q=treadmill']);
-    expect(within(list).getAllByRole('button')).toHaveLength(2);
-    fireEvent.click(within(list).getByRole('button', { name: /L00001/ }));
+    expect(within(list).getAllByRole('button', { name: /^L\d/ })).toHaveLength(2); // P44 added a Print label button per row
+    fireEvent.click(within(list).getByRole('button', { name: /^L00001/ }));
     expect(await screen.findByRole('heading', { name: 'L00001' })).toBeInTheDocument();
     expect(urls(fetchMock).at(-1)).toBe('/api/lots?resource=journey&lot_number=L00001');
   });
