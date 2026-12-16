@@ -334,6 +334,9 @@ const rel = (p) => relative(ROOT, p).split(sep).join('/');
 /**
  * F33: the CTA surfaces, deferred to Nick with a measurement instead of a question.
  *
+ * P45 (17 Dec 2026): the blue half is RESOLVED — every bg-blue-500 primary button is Brand Red and
+ * only the amber pair below is still deferred. The history that follows is kept for context.
+ *
  * These are REAL failures — `bg-blue-500` + white is 3.68:1 and `bg-amber-500` + white is
  * 2.15:1, the same two F30 darkened inside the inbox. They are exempted rather than fixed
  * because the remedy is a one-step darkening of EVERY primary button in the portal (18 surfaces
@@ -563,7 +566,8 @@ function main() {
       pairs.length === 0, `\n    ${pairs.join('\n    ')}`);
 
     // The exemption is only honest if what it covers stays fixed. Counting the SURFACES (not the
-    // failures) means a new blue-500 button on a new page breaks this line instead of being
+    // failures) means a new amber-500 button on a new page breaks this line instead of being
+    // (since P45 a new blue-500 is caught by the zero-count check further down)
     // quietly absorbed by the allowlist.
     for (const [token, expected] of Object.entries(CTA_DEFERRED_SITES)) {
       const actual = sources.reduce(

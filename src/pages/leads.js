@@ -280,7 +280,7 @@ export default function Leads() {
                   type="button"
                   onClick={() => setOwnerScope('all')}
                   aria-pressed={ownerScope === 'all'}
-                  className={ownerScope === 'all' ? 'px-3 py-1.5 bg-[#B50B1D] text-white' : 'px-3 py-1.5 bg-white text-[#B50B1D] hover:bg-red-50'}
+                  className={ownerScope === 'all' ? 'px-3 py-1.5 bg-[#B50B1D] text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white' : 'px-3 py-1.5 bg-white text-[#B50B1D] hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#B50B1D]'}
                 >
                   All leads
                 </button>
@@ -288,7 +288,7 @@ export default function Leads() {
                   type="button"
                   onClick={() => setOwnerScope('mine')}
                   aria-pressed={ownerScope === 'mine'}
-                  className={ownerScope === 'mine' ? 'px-3 py-1.5 bg-[#B50B1D] text-white' : 'px-3 py-1.5 bg-white text-[#B50B1D] hover:bg-red-50'}
+                  className={ownerScope === 'mine' ? 'px-3 py-1.5 bg-[#B50B1D] text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white' : 'px-3 py-1.5 bg-white text-[#B50B1D] hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#B50B1D]'}
                 >
                   My leads
                 </button>
