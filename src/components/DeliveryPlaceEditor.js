@@ -110,6 +110,12 @@ export default function DeliveryPlaceEditor({ value, onChange, idPrefix = 'place
 export function DeliveryPlaceDialog({ title = 'Correct the delivery place', initial, showPostcode = true, onSave, onClose }) {
   const [place, setPlace] = useState(() => ({ suburb: initial?.suburb || '', state: initial?.state || '', postcode: initial?.postcode || null }));
   const [busy, setBusy] = useState(false);
+  // Review M3: focus moves into the dialog (the suburb box) and back to what opened it on close.
+  useEffect(() => {
+    const opener = document.activeElement;
+    document.getElementById('tbb-place-suburb')?.focus();
+    return () => { if (opener && typeof opener.focus === 'function' && document.contains(opener)) opener.focus(); };
+  }, []);
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') onClose?.(); };
     document.addEventListener('keydown', onKey);

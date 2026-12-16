@@ -110,6 +110,10 @@ console.log('\nTo Be Booked — delivery PUT');
   check('free text with no postcode still saves (postcode cleared)', free.res.statusCode === 200 && up2 && up2.params.includes('Bathhurst') && up2.params.includes(null));
   const pre = await deliveryPut({ delivery_suburb: 'Orange', postcode: '2795' }, { cols: { workorder: false, delivery: false } });
   check('before 0024 the postcode is ignored and never checked (suburb still saves)', pre.res.statusCode === 200 && !pre.client.log.some((q) => /p48:pc-rows/.test(q.sql)));
+  const st = await deliveryPut({ delivery_suburb: 'Kelso', delivery_state: '' });
+  check('review M2: a state outside the list → clear 400 before anything runs', st.res.statusCode === 400 && /Delivery state must be one of/.test(st.res.payload?.error) && !st.client.log.some((q) => /^BEGIN$/.test(q.sql)));
+  const sp = await deliveryPut({ delivery_suburb: '  Bathhurst  ', delivery_state: 'NSW' });
+  check('review M4: the suburb is trimmed on the delivery too', writes(sp.client, /^UPDATE delivery SET/i)[0]?.params.includes('Bathhurst'));
   const notes = await deliveryPut({ notes: 'ring first' });
   check('an edit that sends no place never runs the check', notes.res.statusCode === 200 && !notes.client.log.some((q) => /p48:/.test(q.sql)));
 }
@@ -125,7 +129,7 @@ console.log('\nTo Be Booked — delivery GET shows the postcode');
   const res2 = fakeRes();
   await deliveryHandler({ method: 'GET', query: {}, headers: { 'x-user-id': 'GA' } }, res2, [], { getClient: async () => c2 });
   const sel2 = c2.log.find((q) => /FROM delivery d/i.test(q.sql));
-  check('before 0024 the list answers postcode NULL without naming the column', res2.statusCode === 200 && sel2 && /NULL::text AS postcode/.test(sel2.sql) && !/\bd\.postcode\b/.test(sel2.sql));
+  check('review M1: before 0024 the list leaves the postcode field out entirely (never names the column)', res2.statusCode === 200 && sel2 && !/postcode/.test(sel2.sql));
   const c3 = fakeClient();
   const res3 = fakeRes();
   await deliveryHandler({ method: 'GET', query: { id: '5' }, headers: { 'x-user-id': 'GA' } }, res3, [], { getClient: async () => c3 });
@@ -162,9 +166,15 @@ console.log('\nworkorder edit — workorder PUT');
   const pre = await woPut({ delivery_suburb: 'Orange', delivery_postcode: '2795' }, { cols: { workorder: false, delivery: false } });
   const up3 = writes(pre.client, /^UPDATE workorder SET/i)[0];
   check('before 0024 the suburb saves and the postcode is never named or checked', up3 && !/delivery_postcode/.test(up3.sql) && !pre.client.log.some((q) => /p48:pc-rows/.test(q.sql)));
+  const od = writes(ok.client, /p48:open-delivery-place/)[0];
+  check('review I2: the corrected place also reaches the OPEN delivery (never a completed one), same transaction', od && /delivery_suburb = \$/.test(od.sql) && /postcode = \$/.test(od.sql) && /IS DISTINCT FROM 'Delivery Completed'/.test(od.sql) && od.params.includes('3025') && od.params.includes('Altona North'));
+  check('…and a refused correction touches no delivery', !bad.client.log.some((q) => /p48:open-delivery-place/.test(q.sql)));
   const other = await woPut({ notes: 'call first' });
   const up4 = writes(other.client, /^UPDATE workorder SET/i)[0];
-  check('an ordinary save that sends no place leaves it untouched', up4 && !/delivery_(suburb|state|postcode) =/.test(up4.sql));
+  check('an ordinary save that sends no place leaves it untouched', up4 && !/delivery_(suburb|state|postcode) =/.test(up4.sql) && !other.client.log.some((q) => /p48:open-delivery-place/.test(q.sql)));
+  const src = readFileSync(new URL('../lib/handlers/workorder.js', import.meta.url), 'utf8');
+  const ins = src.slice(src.indexOf('review I1'), src.indexOf('INSERT INTO delivery ('));
+  check('review I1: a delivery created in the same save is built from the corrected place', /delivery_suburb !== undefined \? \{ delivery_suburb/.test(ins) && /delivery_postcode: woPutPostcode/.test(ins));
 }
 
 console.log('\nworkshop logins (G17)');

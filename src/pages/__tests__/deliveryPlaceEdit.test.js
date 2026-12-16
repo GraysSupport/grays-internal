@@ -125,6 +125,23 @@ describe('DeliveryPlaceDialog', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  test('review M3: focus moves into the dialog and back to the opener on close', () => {
+    function Opener() {
+      const [open, setOpen] = useState(false);
+      return (<>
+        <button type="button" onClick={() => setOpen(true)}>Edit place</button>
+        {open && <DeliveryPlaceDialog initial={initial} onSave={jest.fn()} onClose={() => setOpen(false)} />}
+      </>);
+    }
+    render(<Opener />);
+    const btn = screen.getByRole('button', { name: 'Edit place' });
+    btn.focus();
+    fireEvent.click(btn);
+    expect(document.activeElement).toBe(screen.getByLabelText('Delivery Suburb'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(document.activeElement).toBe(btn);
+  });
+
   test('Cancel closes without saving', () => {
     const onSave = jest.fn(); const onClose = jest.fn();
     render(<DeliveryPlaceDialog initial={initial} onSave={onSave} onClose={onClose} />);
