@@ -34,7 +34,7 @@ export function DbVersionLine() {
     return () => { gone = true; };
   }, []);
   if (state.status === 'loading') return <p className="text-sm text-gray-600">Checking the database version…</p>;
-  if (state.status === 'error') return <p role="alert" className="text-sm text-red-700">Couldn’t read the database version.</p>;
+  if (state.status === 'error') return <p role="alert" className="text-sm text-red-700">Couldn't read the database version.</p>;
   const d = state.data;
   return (
     <div className="space-y-2 text-sm">
@@ -43,14 +43,14 @@ export function DbVersionLine() {
       </p>
       {d.behind ? (
         <p role="alert" className="rounded border border-red-300 bg-red-50 px-2 py-1 text-red-800">
-          The live code expects {d.missing.length === 1 ? 'a database update' : `${d.missing.length} database updates`} that {d.missing.length === 1 ? "hasn't" : "haven't"} been applied: {d.missing.join(', ')}.
+          This version of the portal expects {d.missing.length === 1 ? 'a database update' : `${d.missing.length} database updates`} that {d.missing.length === 1 ? "hasn't" : "haven't"} been applied: {d.missing.join(', ')}.
         </p>
       ) : (
         <p className="text-green-800">Up to date.</p>
       )}
       {d.unrecorded?.length > 0 && (
         <p className="rounded border border-amber-300 bg-amber-50 px-2 py-1 text-amber-900">
-          Older updates with no entry in the database's migration list (probably applied by hand before it existed): {d.unrecorded.join(', ')}.
+          Known older updates with no entry in the database's migration list (applied by hand before the list existed): {d.unrecorded.join(', ')}.
         </p>
       )}
       {d.extra?.length > 0 && (

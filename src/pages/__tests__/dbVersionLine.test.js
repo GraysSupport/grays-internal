@@ -67,7 +67,7 @@ test('a failed check says so', async () => {
   reply = [500, { error: 'Server error' }];
   login(['superadmin']);
   open();
-  expect(await screen.findByRole('alert')).toHaveTextContent(/couldn’t read the database version/i);
+  expect(await screen.findByRole('alert')).toHaveTextContent(/couldn't read the database version/i);
 });
 
 test('other roles never see it or ask for it', async () => {

@@ -14,7 +14,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'p51-smoke-secret';
 const jwt = (await import('jsonwebtoken')).default;
-const { BUNDLED_MIGRATIONS } = await import('../lib/migrationVersions.js');
+const { BUNDLED_MIGRATIONS, KNOWN_UNRECORDED } = await import('../lib/migrationVersions.js');
 const { dbVersionReport, handleSystem } = await import('../lib/systemInfo.js');
 
 let passed = 0;
@@ -26,26 +26,41 @@ function check(name, cond, detail) {
 
 console.log('bundled migrations');
 {
+  // Review m2: the same filter as the runner (db/migrate.js migrationFiles) — every .sql that isn't _down.
   const files = readdirSync(new URL('../db/migrations/', import.meta.url))
-    .filter((f) => /^\d{4}_.+\.sql$/.test(f) && !/_down\.sql$/.test(f))
+    .filter((f) => f.endsWith('.sql') && !f.endsWith('_down.sql'))
     .map((f) => f.replace(/\.sql$/, ''))
     .sort();
+  const notListed = files.filter((f) => !BUNDLED_MIGRATIONS.includes(f));
+  const noFile = BUNDLED_MIGRATIONS.filter((v) => !files.includes(v));
   check('lib/migrationVersions.js lists exactly the up-migrations in db/migrations (add yours there too)',
-    JSON.stringify(BUNDLED_MIGRATIONS) === JSON.stringify(files), `\n    list:  ${BUNDLED_MIGRATIONS.slice(-3).join(', ')}\n    files: ${files.slice(-3).join(', ')}`);
+    !notListed.length && !noFile.length && BUNDLED_MIGRATIONS.length === files.length,
+    `\n    in db/migrations but not listed: ${notListed.join(', ') || '—'}\n    listed but no file: ${noFile.join(', ') || '—'}`);
+  check('every bundled migration is numbered NNNN_…', BUNDLED_MIGRATIONS.every((v) => /^\d{4}_/.test(v)));
+  check('KNOWN_UNRECORDED is only the four hand-applied dev ones, and all are bundled', KNOWN_UNRECORDED.length === 4 && KNOWN_UNRECORDED.every((v) => BUNDLED_MIGRATIONS.includes(v)));
 }
 
 console.log('\nthe report');
 {
   const code = ['0001_a', '0002_b', '0003_c'];
-  const same = dbVersionReport(['0001_a', '0002_b', '0003_c'], code);
+  const R = (applied, bundled = code, known = []) => dbVersionReport(applied, bundled, known);
+  const same = R(['0001_a', '0002_b', '0003_c']);
   check('same → database 0003, code expects 0003, not behind', same.database === '0003' && same.code_expects === '0003' && same.behind === false && same.missing.length === 0);
-  const ahead = dbVersionReport(['0001_a', '0002_b'], code);
+  const ahead = R(['0001_a', '0002_b']);
   check('code ahead → behind, the missing migration named', ahead.behind === true && ahead.database === '0002' && ahead.code_expects === '0003' && ahead.missing.join() === '0003_c');
-  const gap = dbVersionReport(['0001_a', '0003_c'], code);
-  check('an older migration with no ledger row is NOT red — listed as unrecorded (Neon dev has 0002/0006/0007/0008 like this)', gap.behind === false && gap.database === '0003' && gap.missing.length === 0 && gap.unrecorded.join() === '0002_b');
-  const extra = dbVersionReport(['0001_a', '0002_b', '0003_c', '0004_pilot'], code);
+  const gap = R(['0001_a', '0003_c']);
+  check('review I1: a skipped migration below the top (e.g. 0028 after 0029 was applied) is RED', gap.behind === true && gap.database === '0003' && gap.missing.join() === '0002_b');
+  const known = R(['0001_a', '0003_c'], code, ['0002_b']);
+  check('…unless it is on the KNOWN_UNRECORDED allowlist → amber note, not red', known.behind === false && known.unrecorded.join() === '0002_b' && !known.missing.length);
+  const twins = R(['0001_a', '0002_b', '0003_c', '0004_x'], [...code, '0004_x', '0004_y']);
+  check('review I1: two parallel 0004s, only one applied → the other is red', twins.behind === true && twins.missing.join() === '0004_y');
+  const manual = R(['0001_a', '0002_b', '0003_c', 'manual_fix']);
+  check('review I1: an unnumbered ledger row never becomes the version (still 0003) and is listed as extra', manual.database === '0003' && manual.behind === false && manual.extra.join() === 'manual_fix');
+  const big = R(['0001_a', '0002_b', '0003_c', '0030_pilot'], [...code, '0004_d']);
+  check('review I1: a higher test-only migration does not hide a real missing one', big.behind === true && big.missing.join() === '0004_d' && big.database === '0030');
+  const extra = R(['0001_a', '0002_b', '0003_c', '0004_pilot']);
   check('database ahead of the code (e.g. a pilot branch migration) → not behind, listed as extra', extra.behind === false && extra.database === '0004' && extra.extra.join() === '0004_pilot');
-  const none = dbVersionReport([], code);
+  const none = R([]);
   check('no ledger rows → database "none", behind', none.database === null && none.behind === true);
 }
 
