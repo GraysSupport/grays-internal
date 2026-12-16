@@ -115,7 +115,7 @@ describe('Dashboard tile', () => {
     const tile = heading.closest('[data-testid="drift-tile"]');
     expect(tile).toHaveTextContent('5 differences');
     expect(tile).toHaveTextContent(/checked /);
-    expect(reportCalls().map(([u]) => String(u))).toEqual(['/api/website-stock?resource=report&summary=1']) // P50: counts only;
+    expect(reportCalls().map(([u]) => String(u))).toEqual(['/api/website-stock?resource=report&summary=1']); // P50: counts only
     expect(reportCalls().every(([, o]) => !o || !o.method || o.method === 'GET')).toBe(true);
     await userEvent.click(screen.getByRole('link', { name: /website drift/i }));
     expect(await screen.findByTestId('products-page')).toBeInTheDocument();

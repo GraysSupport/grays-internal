@@ -82,7 +82,7 @@ console.log('1. weekly report holds no connection while it reads the website');
   const pool = fakePool();
   const failing = { async findProductsBySkus() { throw new Error('boom'); } };
   const r = await runWeeklyDriftReport(pool.getClient, { env: {}, woo: failing, deadline: Date.now() + 2000 });
-  check('a website failure still stores a (partial) report and leaves no connection out', pool.out === 0 && (r.status === 'partial' || r.ok === false), JSON.stringify(r));
+  check('a website failure still stores a partial report and leaves no connection out', pool.out === 0 && r.status === 'partial' && pool.inserts.length === 1, JSON.stringify(r));
 }
 {
   const pool = fakePool();
@@ -96,6 +96,34 @@ console.log('1. weekly report holds no connection while it reads the website');
   const pool = fakePool();
   const r = await runWeeklyDriftReport(pool.getClient, { env: {} });
   check('website not set up → skipped before any connection is taken', r.skipped === true && pool.opened === 0);
+}
+
+{
+  // Review m5: every failure path gives its connections back.
+  const failingPool = (failOn) => {
+    const pool = fakePool();
+    const base = pool.getClient;
+    let borrows = 0;
+    pool.getClient = async () => {
+      borrows += 1;
+      if (failOn === 'second-connect' && borrows === 2) throw new Error('pool exhausted');
+      const c = await base();
+      const q = c.query.bind(c);
+      c.query = async (t, p) => {
+        const s = flat(t);
+        if (failOn === 'table-check' && /to_regclass\('public.integration_sync_log'\)/.test(s)) throw new Error('db down');
+        if (failOn === 'insert' && /^INSERT INTO integration_sync_log/i.test(s)) throw new Error('insert failed');
+        return q(t, p);
+      };
+      return c;
+    };
+    return pool;
+  };
+  for (const failOn of ['table-check', 'insert', 'second-connect']) {
+    const pool = failingPool(failOn);
+    const r = await runWeeklyDriftReport(pool.getClient, { env: {}, woo: fakeSite(pool), deadline: Date.now() + 5000 });
+    check(`review m5: failure at ${failOn} → ok:false, no connection left out`, r.ok === false && pool.out === 0, JSON.stringify({ r, out: pool.out }));
+  }
 }
 
 console.log('\n2. counts-only report for the dashboard tile (?resource=report&summary=1)');
