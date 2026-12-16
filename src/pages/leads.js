@@ -275,18 +275,20 @@ export default function Leads() {
             <h1 className="text-2xl font-bold">Lead Funnel</h1>
             <div className="flex items-center gap-2">
               {/* Global board — filter to your own leads or show everyone's */}
-              <div className="inline-flex rounded-lg border border-gray-300 overflow-hidden text-sm">
+              <div className="inline-flex rounded-lg border border-[#B50B1D] overflow-hidden text-sm">
                 <button
                   type="button"
                   onClick={() => setOwnerScope('all')}
-                  className={ownerScope === 'all' ? 'px-3 py-1.5 bg-blue-500 text-white' : 'px-3 py-1.5 bg-white text-gray-700 hover:bg-gray-50'}
+                  aria-pressed={ownerScope === 'all'}
+                  className={ownerScope === 'all' ? 'px-3 py-1.5 bg-[#B50B1D] text-white' : 'px-3 py-1.5 bg-white text-[#B50B1D] hover:bg-red-50'}
                 >
                   All leads
                 </button>
                 <button
                   type="button"
                   onClick={() => setOwnerScope('mine')}
-                  className={ownerScope === 'mine' ? 'px-3 py-1.5 bg-blue-500 text-white' : 'px-3 py-1.5 bg-white text-gray-700 hover:bg-gray-50'}
+                  aria-pressed={ownerScope === 'mine'}
+                  className={ownerScope === 'mine' ? 'px-3 py-1.5 bg-[#B50B1D] text-white' : 'px-3 py-1.5 bg-white text-[#B50B1D] hover:bg-red-50'}
                 >
                   My leads
                 </button>
@@ -294,7 +296,7 @@ export default function Leads() {
               <button
                 type="button"
                 onClick={() => setShowNew(true)}
-                className="bg-blue-500 text-white px-4 py-2 rounded-lg text-sm hover:bg-blue-600"
+                className="bg-[#B50B1D] text-white px-4 py-2 rounded-lg text-sm hover:bg-[#8f0917]"
               >
                 + New lead
               </button>
@@ -405,7 +407,7 @@ export default function Leads() {
               <button
                 type="submit"
                 disabled={creating}
-                className="px-4 py-2 rounded text-sm bg-blue-500 text-white hover:bg-blue-600 disabled:opacity-50"
+                className="px-4 py-2 rounded text-sm bg-[#B50B1D] text-white hover:bg-[#8f0917] disabled:opacity-50"
               >
                 {creating ? 'Creating…' : 'Create lead'}
               </button>
