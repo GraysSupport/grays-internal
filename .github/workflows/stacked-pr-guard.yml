@@ -1,0 +1,77 @@
+name: Stacked PR guard
+
+# P52 (owner approved 16 Dec 2026). On 15 Dec 2026 PR #171 was stacked on feat/ops-p35-brand-new-stock
+# (PR #170). #170 merged into main at 01:21; #171 was then merged at 01:23 into its OLD base branch, which
+# was no longer going anywhere, so P36 silently missed main until it was re-opened as #174.
+#
+# This check fails a PR whose base is a feature branch that has ALREADY been merged into main, with
+# "retarget to main first". PRs into main pass at once. Workflow only — no app code.
+#
+#   1. guard            — every PR open / reopen / push / edit (incl. changing the base): fail if the
+#                         base branch has a merged PR into main; pass otherwise.
+#   2. flag-stacked-prs — when a PR merges into main, every open PR stacked on its branch gets a failing
+#                         "guard" check on its head commit and a comment, straight away (GitHub sends the
+#                         stacked PR no event of its own at that moment). Retargeting it to main re-runs
+#                         the guard, which then passes.
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited, closed]
+
+permissions:
+  contents: read
+  pull-requests: write # comment on stacked PRs
+  checks: write        # mark stacked PRs red when their base merges
+
+concurrency:
+  group: stacked-pr-guard-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  guard:
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Base branch must not already be merged into main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+          DEFAULT: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          if [ "$BASE" = "$DEFAULT" ]; then
+            echo "Base is $DEFAULT - nothing to check."
+            exit 0
+          fi
+          merged=$(gh pr list --repo "$REPO" --state merged --base "$DEFAULT" --head "$BASE" \
+            --json number --jq 'map(.number) | join(", ")')
+          if [ -n "$merged" ]; then
+            echo "::error title=Retarget to main first::This PR's base branch '$BASE' was already merged into $DEFAULT (PR #$merged). Merging this PR now would land in '$BASE', not $DEFAULT. Retarget to main first (Edit next to the title > base: $DEFAULT), then merge."
+            exit 1
+          fi
+          echo "Base '$BASE' has not been merged into $DEFAULT yet - stacking is fine. Merge the base PR first; this check will then ask for a retarget."
+
+  flag-stacked-prs:
+    if: github.event.action == 'closed' && github.event.pull_request.merged == true && github.event.pull_request.base.ref == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    steps:
+      - name: Mark open PRs stacked on the merged branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          MERGED: ${{ github.event.pull_request.number }}
+          DEFAULT: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          gh pr list --repo "$REPO" --state open --base "$HEAD_REF" --json number,headRefOid \
+            --jq '.[] | "\(.number) \(.headRefOid)"' | while read -r n sha; do
+            [ -z "$n" ] && continue
+            echo "PR #$n is stacked on '$HEAD_REF', which #$MERGED just merged into $DEFAULT."
+            gh api --method POST "repos/$REPO/check-runs" \
+              -f name='guard' -f head_sha="$sha" -f status='completed' -f conclusion='failure' \
+              -f 'output[title]=Retarget to main first' \
+              -f "output[summary]=The base branch '$HEAD_REF' was merged into $DEFAULT by #$MERGED. Merging this PR now would land in '$HEAD_REF', not $DEFAULT. Retarget to $DEFAULT first; the guard re-runs and passes." >/dev/null
+            gh pr comment "$n" --repo "$REPO" --body "⚠️ **Retarget to main first.** This PR's base \`$HEAD_REF\` was just merged into \`$DEFAULT\` by #$MERGED. Merging this PR as it is would land in \`$HEAD_REF\`, not \`$DEFAULT\` (the #171 → #174 mix-up, 15 Dec 2026). Click **Edit** next to the title and change the base to \`$DEFAULT\`; the guard check re-runs and passes." >/dev/null
+          done
