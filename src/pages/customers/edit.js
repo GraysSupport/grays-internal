@@ -5,24 +5,10 @@ import BackButton from '../../components/backbutton';
 import HomeButton from '../../components/homebutton';
 import { parseMaybeJson } from '../../utils/http';
 import { blockWorkshop } from '../../components/WorkshopBlocked';
-import usePlaceSearch, { useListKeyboard } from '../../hooks/usePlaceSearch'; // P11
+import usePlaceSearch, { useListKeyboard, CUSTOMER_STATES, postcodeOptions, postcodeInput, onlyStateFor } from '../../hooks/usePlaceSearch'; // P11 (shared with the Add Customer popup since P47)
 
 // P11 (owner approved 14 Dec 2026): the customer's own state + postcode (migration 0027).
-const CUSTOMER_STATES = ['VIC', 'NSW', 'ACT', 'TAS', 'QLD', 'WA', 'SA', 'NT'];
-/** One option per postcode + state from the postcode list (localities shown as a hint). */
-export function postcodeOptions(matches = [], limit = 12) {
-  const seen = new Set();
-  const out = [];
-  for (const m of matches) {
-    const key = `${m.postcode}-${m.state}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const places = String(m.localities || '').split(',').map((x) => x.trim()).filter(Boolean);
-    out.push({ key, postcode: m.postcode, state: m.state, hint: places.slice(0, 3).join(', ') + (places.length > 3 ? ' …' : '') });
-    if (out.length >= limit) break;
-  }
-  return out;
-}
+export { postcodeOptions };
 
 function EditCustomerPage() {
   const { id } = useParams();
@@ -34,9 +20,8 @@ function EditCustomerPage() {
   const pickPostcode = (o) => { setForm((f) => ({ ...f, postcode: o.postcode, state: o.state })); setPcOpen(false); };
   // Review m: a full postcode typed without picking — if the list has it under exactly ONE state, fill that state.
   useEffect(() => {
-    if (!/^\d{4}$/.test(String(form?.postcode || '')) || pcSearch.status !== 'ready' || pcSearch.query !== form.postcode) return;
-    const states = [...new Set(pcSearch.matches.filter((m) => m.postcode === form.postcode).map((m) => m.state))];
-    if (states.length === 1 && form.state !== states[0]) setForm((f) => ({ ...f, state: states[0] }));
+    const only = onlyStateFor(form?.postcode, pcSearch);
+    if (only && form.state !== only) setForm((f) => ({ ...f, state: only }));
   }, [pcSearch, form?.postcode, form?.state]);
   const pcKeys = useListKeyboard(pcOpen ? pcOptions.length : 0, (i) => pickPostcode(pcOptions[i]), () => setPcOpen(false));
   // The fields appear once the record carries them (database update 0027 applied).
@@ -138,7 +123,7 @@ function EditCustomerPage() {
                   value={form.postcode ?? ''}
                   onFocus={() => setPcOpen(true)}
                   onBlur={() => setTimeout(() => setPcOpen(false), 150)}
-                  onChange={(e) => { setForm({ ...form, postcode: e.target.value.replace(/\D/g, '').slice(0, 4) }); setPcOpen(true); }}
+                  onChange={(e) => { setForm({ ...form, postcode: postcodeInput(e.target.value) }); setPcOpen(true); }}
                 />
                 {pcOpen && pcOptions.length > 0 && (
                   <ul id="customer-postcode-options" role="listbox" aria-label="Postcodes" className="dropdown-portal absolute z-10 mt-1 max-h-48 w-full overflow-y-auto rounded border bg-white shadow">

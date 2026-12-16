@@ -1,6 +1,7 @@
 // components/CreateCustomerModal.js
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
+import usePlaceSearch, { useListKeyboard, CUSTOMER_STATES, postcodeOptions, postcodeInput, onlyStateFor } from '../hooks/usePlaceSearch';
 
 export default function CreateCustomerModal({
   onClose,
@@ -10,6 +11,7 @@ export default function CreateCustomerModal({
   customerId = null,          // when editing
   initialForm = null          // seed values when editing
 }) {
+  const isEdit = mode === 'edit' || !!customerId;
   const [form, setForm] = useState({
     name: '',
     email: '',
@@ -18,6 +20,36 @@ export default function CreateCustomerModal({
     notes: '',
     customer_type: 'Individual',
   });
+
+  // P47 (owner approved 16 Dec 2026): state + postcode when creating a customer, with the same postcode
+  // type-ahead as Edit Customer (P11). Shown only once the server says database update 0027 is in;
+  // until then (or if the check fails) the popup works exactly as before and never sends them.
+  const [placeReady, setPlaceReady] = useState(false);
+  const [place, setPlace] = useState({ state: '', postcode: '' });
+  const [pcOpen, setPcOpen] = useState(false);
+  const pcSearch = usePlaceSearch(placeReady && /^\d{3,4}$/.test(place.postcode) ? place.postcode : '');
+  const pcOptions = useMemo(() => postcodeOptions(pcSearch.matches), [pcSearch]);
+  const pickPostcode = (o) => { setPlace({ postcode: o.postcode, state: o.state }); setPcOpen(false); };
+  const pcKeys = useListKeyboard(pcOpen ? pcOptions.length : 0, (i) => pickPostcode(pcOptions[i]), () => setPcOpen(false));
+
+  useEffect(() => {
+    if (isEdit) return undefined;
+    let gone = false;
+    (async () => {
+      try {
+        const res = await fetch('/api/customers?resource=place-ready', { method: 'GET' });
+        const data = await res.json().catch(() => ({}));
+        if (!gone && res.ok && data?.ready === true) setPlaceReady(true);
+      } catch { /* leave the fields hidden */ }
+    })();
+    return () => { gone = true; };
+  }, [isEdit]);
+
+  // A full postcode typed without picking — if the list has it under exactly one state, fill that state.
+  useEffect(() => {
+    const only = onlyStateFor(place.postcode, pcSearch);
+    if (only && place.state !== only) setPlace((p) => ({ ...p, state: only }));
+  }, [pcSearch, place.postcode, place.state]);
 
   // Seed form for edit mode
   useEffect(() => {
@@ -43,7 +75,6 @@ export default function CreateCustomerModal({
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    const isEdit = mode === 'edit' || !!customerId;
     const toastId = toast.loading(isEdit ? 'Updating customer...' : 'Creating customer...');
 
     try {
@@ -54,7 +85,7 @@ export default function CreateCustomerModal({
       const res = await fetch(url, {
         method: isEdit ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form),
+        body: JSON.stringify(!isEdit && placeReady ? { ...form, state: place.state, postcode: place.postcode } : form),
       });
 
       const data = await res.json().catch(() => ({}));
@@ -72,7 +103,7 @@ export default function CreateCustomerModal({
     }
   };
 
-  const title = (mode === 'edit' || customerId) ? 'Edit Customer' : 'Create New Customer';
+  const title = isEdit ? 'Edit Customer' : 'Create New Customer';
 
   return (
     <div
@@ -105,6 +136,55 @@ export default function CreateCustomerModal({
             />
           ))}
 
+          {!isEdit && placeReady && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="relative">
+                <label htmlFor="new-customer-postcode" className="block text-sm font-medium text-gray-700">Postcode</label>
+                <input
+                  id="new-customer-postcode"
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={4}
+                  role="combobox"
+                  aria-expanded={pcOpen && pcOptions.length > 0}
+                  aria-controls={pcOpen && pcOptions.length > 0 ? 'new-customer-postcode-options' : undefined}
+                  aria-autocomplete="list"
+                  aria-activedescendant={pcOpen && pcKeys.active >= 0 ? `new-customer-postcode-opt-${pcKeys.active}` : undefined}
+                  onKeyDown={(e) => {
+                    // Escape closes the list first; only a second Escape (list shut) closes the popup.
+                    if (e.key === 'Escape' && pcOpen && pcOptions.length > 0) e.nativeEvent.stopImmediatePropagation?.();
+                    pcKeys.onKeyDown(e);
+                  }}
+                  autoComplete="off"
+                  className="border p-2 rounded w-full mt-1"
+                  value={place.postcode}
+                  onFocus={() => setPcOpen(true)}
+                  onBlur={() => setTimeout(() => setPcOpen(false), 150)}
+                  onChange={(e) => { setPlace({ ...place, postcode: postcodeInput(e.target.value) }); setPcOpen(true); }}
+                />
+                {pcOpen && pcOptions.length > 0 && (
+                  <ul id="new-customer-postcode-options" role="listbox" aria-label="Postcodes" className="dropdown-portal absolute z-10 mt-1 max-h-48 w-full overflow-y-auto rounded border bg-white shadow">
+                    {pcOptions.map((o, i) => (
+                      <li key={o.key} id={`new-customer-postcode-opt-${i}`} role="option" aria-selected={i === pcKeys.active}
+                        className={`cursor-pointer px-2 py-1 text-sm hover:bg-gray-100 ${i === pcKeys.active ? 'bg-gray-100' : ''}`}
+                        onMouseDown={() => pickPostcode(o)}>
+                        {o.postcode} {o.state}{o.hint ? <span className="text-gray-700"> — {o.hint}</span> : null}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+              <div>
+                <label htmlFor="new-customer-state" className="block text-sm font-medium text-gray-700">State</label>
+                <select id="new-customer-state" className="border p-2 rounded w-full mt-1" value={place.state}
+                  onChange={(e) => setPlace({ ...place, state: e.target.value })}>
+                  <option value="">Not set</option>
+                  {CUSTOMER_STATES.map((s) => <option key={s} value={s}>{s}</option>)}
+                </select>
+              </div>
+            </div>
+          )}
+
           <label className="block text-sm font-medium text-gray-700">
             Customer type
             <select
@@ -121,7 +201,7 @@ export default function CreateCustomerModal({
             type="submit"
             className="w-full bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600"
           >
-            {(mode === 'edit' || customerId) ? 'Save Changes' : 'Create Customer'}
+            {isEdit ? 'Save Changes' : 'Create Customer'}
           </button>
         </form>
       </div>
