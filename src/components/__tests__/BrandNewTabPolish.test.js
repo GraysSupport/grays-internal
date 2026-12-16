@@ -86,6 +86,39 @@ test('Escape cancels an edit (nothing saved)', async () => {
   expect(global.fetch.mock.calls.some(([, o]) => o?.method === 'PUT')).toBe(false);
 });
 
+test('review m1: Escape with unsaved changes asks first; "Cancel" keeps the edit open', async () => {
+  window.confirm = jest.fn(() => false);
+  renderTab();
+  await openEdit('MSLBPL06');
+  const code = screen.getByLabelText('Supplier code');
+  fireEvent.change(code, { target: { value: 'RH-77' } });
+  fireEvent.keyDown(code, { key: 'Escape' });
+  expect(window.confirm).toHaveBeenCalledWith(expect.stringMatching(/unsaved changes for MSLBPL06/i));
+  expect(screen.getByLabelText('Supplier code')).toHaveValue('RH-77');
+});
+
+test('review m2: after Escape, focus goes back to that row\'s Edit button', async () => {
+  renderTab();
+  await openEdit('MSLBPL06');
+  fireEvent.keyDown(screen.getByLabelText('Supplier code'), { key: 'Escape' });
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: /edit supplier details for MSLBPL06/i })));
+});
+
+test('review m5: Edit buttons are disabled while a save is running', async () => {
+  let release;
+  putReply = null;
+  global.fetch.mockImplementation(async (url, opts = {}) => {
+    if (opts.method === 'PUT') { await new Promise((r) => { release = r; }); return { ok: true, status: 200, json: async () => ({}) }; }
+    return { ok: true, status: 200, json: async () => ({ ready: true, can_change: true, products: ROWS }) };
+  });
+  renderTab();
+  await openEdit('MSLBPL06');
+  fireEvent.click(screen.getByRole('button', { name: /^save/i }));
+  await waitFor(() => expect(screen.getByRole('button', { name: /edit supplier details for MSK-BN8291/i })).toBeDisabled());
+  await act(async () => { release(); });
+  expect(await screen.findByRole('status')).toHaveTextContent(/saved/i);
+});
+
 test('opening another row with unsaved edits asks first; "Cancel" keeps the edits', async () => {
   window.confirm = jest.fn(() => false);
   renderTab();

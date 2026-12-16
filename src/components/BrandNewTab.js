@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { authHeaders } from '../utils/auth';
 import { endExpiredSession } from '../utils/session';
@@ -199,19 +199,27 @@ export default function BrandNewTab() {
   const [importing, setImporting] = useState(false); // P36
   // P49: the form as it was opened (to spot unsaved edits), the "Saved" line, and a failed refresh.
   const [editBase, setEditBase] = useState(null);
-  const [saved, setSaved] = useState('');
+  const [saved, setSaved] = useState(null); // { text, at } — `at` restarts the timer for a repeat save (review m3)
+  const loadSeq = useRef(0); // review m6: only the newest list request may update the screen
+  // Review m2: after an edit closes, keyboard focus goes back to that row's Edit button.
+  const focusEditButton = (sku) => setTimeout(() => {
+    document.querySelector(`[data-edit-sku="${CSS.escape ? CSS.escape(sku) : sku}"]`)?.focus();
+  }, 0);
   const [refreshError, setRefreshError] = useState('');
   const [retrying, setRetrying] = useState(false);
 
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
     try {
       const res = await fetch('/api/brand-new', { headers: authHeaders() });
       if (res.status === 401) { endExpiredSession(navigate); return; }
       const data = await res.json().catch(() => ({}));
+      if (seq !== loadSeq.current) return; // an older request answered late
       if (!res.ok) throw new Error(data.error || 'Could not load Brand New stock');
       setState({ loading: false, error: null, data });
       setRefreshError('');
     } catch (err) {
+      if (seq !== loadSeq.current) return;
       const msg = err.message || 'Could not load Brand New stock';
       // P49: a failed REFRESH keeps the list on screen (with Retry); only a failed first load replaces it.
       setState((s) => (s.data ? { ...s, loading: false } : { loading: false, error: msg, data: null }));
@@ -225,7 +233,7 @@ export default function BrandNewTab() {
   };
   useEffect(() => {
     if (!saved) return undefined;
-    const t = setTimeout(() => setSaved(''), 5000);
+    const t = setTimeout(() => setSaved(null), 5000);
     return () => clearTimeout(t);
   }, [saved]);
 
@@ -241,16 +249,30 @@ export default function BrandNewTab() {
     if (editing && editing !== p.sku && isSupplierFormDirty(editBase, form)
       && !window.confirm(`You have unsaved changes for ${editing}. Discard them and edit ${p.sku}?`)) return;
     const next = { supplier: p.supplier || '', supplier_code: p.supplier_code || '', supplier_stock: p.supplier_stock ?? '', lead_time_text: p.lead_time_text || '' };
+    setSaved(null); // review m4: an old "Saved" line never sits next to a new edit
     setEditing(p.sku);
     setSaveError('');
     setForm(next);
     setEditBase(next);
   };
-  const cancelEdit = () => { setEditing(null); setSaveError(''); setEditBase(null); };
+  const cancelEdit = () => {
+    const sku = editing;
+    setEditing(null); setSaveError(''); setEditBase(null);
+    if (sku) focusEditButton(sku);
+  };
+  // Review m1: Escape cancels, but asks first when there are unsaved changes (and ignores IME composition).
+  const onFormKeyDown = (e) => {
+    if (e.key !== 'Escape' || e.nativeEvent?.isComposing) return;
+    e.preventDefault();
+    if (isSupplierFormDirty(editBase, form) && !window.confirm(`Discard your unsaved changes for ${editing}?`)) return;
+    cancelEdit();
+  };
   const save = async (e) => {
     e.preventDefault();
     setSaving(true);
     setSaveError('');
+    setSaved(null);
+    const savingSku = editing;
     try {
       const res = await fetch(`/api/brand-new?sku=${encodeURIComponent(editing)}`, {
         method: 'PUT',
@@ -260,10 +282,11 @@ export default function BrandNewTab() {
       if (res.status === 401) { endExpiredSession(navigate); return; }
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Could not save');
-      const savedSku = editing;
-      setEditing(null);
-      setEditBase(null);
-      setSaved(`Saved — supplier details for ${savedSku}`); // P49
+      // Review m5: only close the form if it is still the one that was saved.
+      setEditing((cur) => (cur === savingSku ? null : cur));
+      setEditBase(null); // Edit is disabled while a save runs, so the open form is this one
+      setSaved({ text: `Saved — supplier details for ${savingSku}`, at: Date.now() }); // P49
+      focusEditButton(savingSku);
       await load();
     } catch (err) {
       setSaveError(err.message || 'Could not save');
@@ -321,7 +344,7 @@ export default function BrandNewTab() {
       </div>
 
       {/* P49: confirmation after a save, and a refresh that failed (the list stays as it was). */}
-      <p role="status" aria-live="polite" className={saved ? 'mb-3 rounded bg-green-50 p-2 text-sm text-green-800' : 'sr-only'}>{saved}</p>
+      <p role="status" className={saved ? 'mb-3 rounded bg-green-50 p-2 text-sm text-green-800' : 'sr-only'}>{saved?.text || ''}</p>
       {refreshError && (
         <div role="alert" className="mb-3 flex flex-wrap items-center gap-2 rounded bg-amber-50 p-2 text-sm text-amber-900">
           <span>Could not refresh the list ({refreshError}) — what you see may be out of date.</span>
@@ -357,7 +380,7 @@ export default function BrandNewTab() {
                 <tr key={p.sku} className="bg-gray-50">
                   <td className="border px-3 py-2 align-top">{p.sku}</td>
                   <td colSpan={canEdit ? 9 : 8} className="border px-3 py-2">
-                    <form onSubmit={save} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); cancelEdit(); } }} className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4" aria-label={`Supplier details for ${p.sku}`}>
+                    <form onSubmit={save} onKeyDown={onFormKeyDown} className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4" aria-label={`Supplier details for ${p.sku}`}>
                       <div className="sm:col-span-2 lg:col-span-4 font-medium">{p.name} — in our warehouse: {p.stock}</div>
                       <label className="flex flex-col text-sm">Supplier
                         <input aria-label="Supplier" list="brand-new-suppliers" className="rounded border p-2" value={form.supplier} onChange={(e) => setForm((f) => ({ ...f, supplier: e.target.value }))} required maxLength={80} />
@@ -396,7 +419,7 @@ export default function BrandNewTab() {
                   <td className="border px-3 py-2">{p.lead_time || dash}</td>
                   {canEdit && (
                     <td className="border px-3 py-2 text-center">
-                      <button type="button" onClick={() => startEdit(p)} className="text-[#B50B1D] underline" aria-label={`Edit supplier details for ${p.sku}`}>Edit</button>
+                      <button type="button" data-edit-sku={p.sku} disabled={saving} onClick={() => startEdit(p)} className="text-[#B50B1D] underline disabled:opacity-50" aria-label={`Edit supplier details for ${p.sku}`}>Edit</button>
                     </td>
                   )}
                 </tr>
