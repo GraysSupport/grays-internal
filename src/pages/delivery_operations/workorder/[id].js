@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import toast from 'react-hot-toast';
 import CreateCustomerModal from '../../../components/CreateCustomerModal';
+import DeliveryPlaceEditor, { placeChanged } from '../../../components/DeliveryPlaceEditor'; // P48
 import ScanResultModal from '../../../components/ScanResultModal';
 import { WorkorderEvidence } from '../../../components/DispatchEvidencePanel';
 import { BeforePhotosButton } from '../../../components/BeforePhotos';
@@ -322,6 +323,9 @@ export default function WorkorderDetailPage() {
   const [freeDelivery, setFreeDelivery] = useState(false);            // G2
   const [cashToRemovalist, setCashToRemovalist] = useState(false);    // G2
   const [installationCost, setInstallationCost] = useState('');       // G2
+  // P48: the delivery place, correctable after creation (sent only when it changed).
+  const [place, setPlace] = useState({ suburb: '', state: '', postcode: null });
+  const [loadedPlace, setLoadedPlace] = useState(null);
   const [outstandingBalance, setOutstandingBalance] = useState('');
 
   const [activity, setActivity] = useState([]);
@@ -603,6 +607,11 @@ export default function WorkorderDetailPage() {
         setFreeDelivery(!!data.free_delivery);
         setCashToRemovalist(!!data.cash_to_removalist);
         setInstallationCost(data.installation_cost ?? '');
+        {
+          const pl = { suburb: data.delivery_suburb || '', state: data.delivery_state || '', postcode: data.delivery_postcode || null };
+          setPlace(pl);
+          setLoadedPlace(pl);
+        }
         setOutstandingBalance(data.outstanding_balance ?? '');
         setActivity(data.activity || []);
         setImportant(!!data.important_flag);
@@ -740,6 +749,12 @@ export default function WorkorderDetailPage() {
         free_delivery: !!freeDelivery,
         cash_to_removalist: !!cashToRemovalist,
         installation_cost: installationCost === '' ? null : Number(installationCost),
+        // P48: only a changed place is sent (an ordinary save never touches it).
+        ...(loadedPlace && placeChanged(loadedPlace, place) ? {
+          delivery_suburb: place.suburb,
+          delivery_state: place.state,
+          ...('delivery_postcode' in (wo || {}) ? { delivery_postcode: place.postcode || null } : {}),
+        } : {}),
         outstanding_balance:
           outstandingBalance === ''
             ? wo.outstanding_balance
@@ -802,6 +817,12 @@ export default function WorkorderDetailPage() {
       setActivity(data.activity || []);
       setImportant(!!data.important_flag);
       setWoStatus(data.status || woStatus);
+      // P48: the saved place becomes the new baseline (so it isn't re-sent on the next save).
+      if (data && Object.prototype.hasOwnProperty.call(data, 'delivery_suburb')) {
+        const pl = { suburb: data.delivery_suburb || '', state: data.delivery_state || '', postcode: data.delivery_postcode || null };
+        setPlace(pl);
+        setLoadedPlace(pl);
+      }
 
       // Clear queued adds
       setPendingNewItems([]);
@@ -1354,6 +1375,10 @@ export default function WorkorderDetailPage() {
 
             {!isWorkshop && (
               <>
+                {/* P48: see and correct the delivery place (suburb / state / postcode). */}
+                <div className="mt-4">
+                  <DeliveryPlaceEditor value={place} onChange={setPlace} idPrefix="wo-place" showPostcode={'delivery_postcode' in (wo || {})} />
+                </div>
                 <div className="mt-4">
                   <div className="text-sm text-gray-600 mb-1">Delivery Charged ($)</div>
                   <input
