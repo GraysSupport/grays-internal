@@ -139,6 +139,8 @@ const EXPECTED = [{ sku: 'MSLBPL06', old: 4, new: 6 }, { sku: 'MSLBSE03', old: n
   check('apply without the previewed list → 400 (preview first)', nox.res.statusCode === 400);
   const nolog = await call('import-apply', STAFF, { supplier: 'MasterKraft', rows: FILE, file_name: 'x.csv', expected: EXPECTED }, makeDb({ logReady: false }));
   check('before 0026 (no change log yet) → 409, nothing written', nolog.res.statusCode === 409 && /0026/.test(nolog.res.body.error) && nolog.db.st.writes.length === 0);
+  const confirmOnly = await call('import-apply', STAFF, { supplier: 'MasterKraft', rows: [{ code: 'FB-04', stock: '7', line: 2 }], file_name: 'x.csv', expected: [] }, makeDb({ logReady: false }));
+  check('review m3 (P46): confirming unchanged figures works before 0026 (no change log needed)', confirmOnly.res.statusCode === 200 && confirmOnly.res.body.applied === 0 && stockWrites(confirmOnly.db).length === 0, JSON.stringify(confirmOnly.res.body));
   const none = await call('import-apply', STAFF, { supplier: 'MasterKraft', rows: [{ code: 'FB-04', stock: '7', line: 2 }], file_name: 'x.csv', expected: [] });
   check('nothing to change → 200 applied 0, no stock written or logged (P46: the re-stated figure is only stamped confirmed)', none.res.statusCode === 200 && none.res.body.applied === 0 && stockWrites(none.db).length === 0 && none.db.st.logs.length === 0 && none.res.body.confirmed === none.res.body.unchanged, JSON.stringify(none.res.body));
 }

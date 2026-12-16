@@ -31,7 +31,8 @@ function zip(files) {
 }
 
 const WB = '<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'
-  + '<sheet name="Read me" sheetId="1" r:id="rId1"/><sheet name="Stock" sheetId="2" r:id="rId2"/><sheet name="Hidden calc" sheetId="3" state="hidden" r:id="rId3"/></sheets></workbook>';
+  + '<sheet name="Read me" sheetId="1" r:id="rId1"/><sheet name="Stock" sheetId="2" r:id="rId2"/><sheet name="Hidden calc" sheetId="3" state="hidden" r:id="rId3"/>'
+  + '<sheet name="Macro data" sheetId="4" state="veryHidden" r:id="rId3"/></sheets></workbook>';
 const RELS = '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
   + '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
   + '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="/xl/worksheets/sheet2.xml"/>'
@@ -47,7 +48,7 @@ const BOOK = () => zip({
 });
 
 describe('xlsx sheet picker', () => {
-  test('lists every sheet by name, in workbook order, with hidden ones marked', async () => {
+  test('lists every sheet by name, in workbook order, with hidden ones marked (very hidden left out)', async () => {
     const sheets = await listXlsxSheets(BOOK(), { inflateRaw });
     expect(sheets.map((s) => s.name)).toEqual(['Read me', 'Stock', 'Hidden calc']);
     expect(sheets.map((s) => s.hidden)).toEqual([false, false, true]);
@@ -77,6 +78,13 @@ describe('CSV text encoding', () => {
     const text = decodeTextFile(bytes([0x43, 0x61, 0x66, 0xe9, 0x20, 0x96, 0x20, 0x32]));
     expect(text).toBe('Café – 2');
     expect(parseCsv(decodeTextFile(bytes([0x52, 0x48, 0x2c, 0xe9, 0x0a]))) [0]).toEqual(['RH', 'é']);
+  });
+  test('review I1: UTF-16 with a byte-order mark (Excel "Unicode Text") is read, LE and BE', () => {
+    const le = new Uint8Array([0xff, 0xfe, 0x43, 0x00, 0xe9, 0x00, 0x09, 0x00, 0x32, 0x00]);
+    expect(decodeTextFile(le.buffer)).toBe('Cé\t2');
+    expect(parseCsv(decodeTextFile(le.buffer))[0]).toEqual(['Cé', '2']);
+    const be = new Uint8Array([0xfe, 0xff, 0x00, 0x43, 0x00, 0xe9]);
+    expect(decodeTextFile(be.buffer)).toBe('Cé');
   });
   test('plain ASCII is unchanged', () => {
     expect(decodeTextFile(bytes([0x41, 0x2c, 0x31]))).toBe('A,1');

@@ -28,12 +28,13 @@ const EMPTY = { supplier: '', supplier_code: '', supplier_stock: '', lead_time_t
 // utils/supplierFile), columns found by heading (changeable), Preview (writes nothing) → Apply (exactly
 // the previewed changes; refused if stock changed since). Only supplier stock changes — never our
 // warehouse stock, never the website. PDFs: send to Claude in a session to make this spreadsheet.
-function readFileAs(file, kind) {
+// P46: every file is read as bytes (CSV text is decoded by decodeTextFile: UTF-16 / UTF-8 / Windows-1252).
+function readFileAs(file) {
   return new Promise((resolve, reject) => {
     const r = new FileReader();
     r.onload = () => resolve(r.result);
     r.onerror = () => reject(new Error('Could not read that file'));
-    if (kind === 'text') r.readAsText(file); else r.readAsArrayBuffer(file);
+    r.readAsArrayBuffer(file);
   });
 }
 
@@ -57,9 +58,9 @@ function SupplierImportPanel({ suppliers, onApplied, onClose }) {
     try {
       const isXlsx = /\.xlsx$/i.test(f.name);
       if (!isXlsx && !/\.(csv|txt|tsv)$/i.test(f.name)) throw new Error('Choose an Excel .xlsx or a CSV file (for a PDF, send it to Claude to turn into a spreadsheet)');
-      const buffer = await readFileAs(f, 'buffer');
+      const buffer = await readFileAs(f);
       if (isXlsx) {
-        // P46: a workbook with several sheets — list them (hidden ones last) and read the first visible one.
+        // P46: a workbook with several sheets — list them in workbook order (hidden ones marked) and read the first visible one.
         const sheets = await listXlsxSheets(buffer);
         const visible = sheets.filter((x) => !x.hidden);
         const sheet = (visible[0] || sheets[0])?.name || '';

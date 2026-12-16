@@ -109,6 +109,7 @@ console.log('\nP46: hand edits of supplier stock are logged (source = edit)');
   const l = editLog(a.db)[0];
   check('4 → 9 by hand → one supplier_stock_log row: old 4, new 9, source edit, who', a.res.statusCode === 200 && editLog(a.db).length === 1 && /'edit'/.test(l.t) && l.params[3] === 4 && l.params[4] === 9 && l.params.includes('SF') && l.params.includes('RH-01'), JSON.stringify(a.db.st.writes));
   const b = await call('PUT', STAFF, { query: { sku: 'MSLBPL06' }, body: { supplier: 'MasterKraft', supplier_code: 'RH-01', supplier_stock: 4, lead_time_text: '2–3 weeks' } });
+  check('review m1: saves of the same SKU are serialised (advisory lock) before the old figure is read', (() => { const i = a.db.st.sql.findIndex((x) => /p46:sku-lock/.test(x) && /pg_advisory_xact_lock/.test(x)); return i > a.db.st.sql.indexOf('BEGIN') && i < a.db.st.sql.findIndex((x) => /p46:before/.test(x)); })());
   check('same stock (only the lead time changed) → nothing logged', b.res.statusCode === 200 && editLog(b.db).length === 0);
   const c = await call('PUT', STAFF, { query: { sku: 'MSK-BN8291' }, body: { supplier: 'MasterKraft', supplier_code: 'BN8291', supplier_stock: 6 } });
   check('first figure for a product (none → 6) is logged with old = blank', editLog(c.db).length === 1 && editLog(c.db)[0].params[3] === null && editLog(c.db)[0].params[4] === 6);

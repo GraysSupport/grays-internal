@@ -105,13 +105,14 @@ async function sheetsOf(get) {
     const rid = sh.getAttribute('r:id') || sh.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
     const target = relList.find((r) => r.getAttribute('Id') === rid)?.getAttribute('Target');
     const state = sh.getAttribute('state') || '';
-    return { name: sh.getAttribute('name') || '', path: target ? partPath(target) : null, hidden: state === 'hidden' || state === 'veryHidden' };
+    return { name: sh.getAttribute('name') || '', path: target ? partPath(target) : null, hidden: state === 'hidden', veryHidden: state === 'veryHidden' };
   }).filter((x) => x.path);
 }
 
 /** P46 (owner approved 16 Dec 2026): the sheet names of an .xlsx, so the person can pick one. */
 export async function listXlsxSheets(buffer, { inflateRaw = browserInflateRaw } = {}) {
-  return (await sheetsOf(openXlsx(buffer, inflateRaw))).map(({ name, hidden }) => ({ name, hidden }));
+  // Review m5: "very hidden" sheets (deliberately invisible in Excel) are left out of the list.
+  return (await sheetsOf(openXlsx(buffer, inflateRaw))).filter((x) => !x.veryHidden).map(({ name, hidden }) => ({ name, hidden }));
 }
 
 /** .xlsx (ArrayBuffer) → rows of strings from the chosen sheet (P46: `sheet` = its name), else the FIRST. */
@@ -162,6 +163,9 @@ export async function readXlsx(buffer, { inflateRaw = browserInflateRaw, sheet: 
  */
 export function decodeTextFile(buffer) {
   let u8 = new Uint8Array(buffer);
+  // Review I1: Excel's "Unicode Text" export is UTF-16 with a byte-order mark — honour it first.
+  if (u8[0] === 0xff && u8[1] === 0xfe) return new TextDecoder('utf-16le').decode(u8.subarray(2));
+  if (u8[0] === 0xfe && u8[1] === 0xff) return new TextDecoder('utf-16be').decode(u8.subarray(2));
   if (u8[0] === 0xef && u8[1] === 0xbb && u8[2] === 0xbf) u8 = u8.subarray(3);
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(u8);
