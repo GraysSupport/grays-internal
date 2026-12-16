@@ -181,6 +181,13 @@ function SupplierImportPanel({ suppliers, onApplied, onClose }) {
   );
 }
 
+// P49 (owner approved 16 Dec 2026): has the open edit form changed from what was loaded into it?
+const formValue = (v) => String(v ?? '').trim();
+export function isSupplierFormDirty(base, form) {
+  if (!base || !form) return false;
+  return ['supplier', 'supplier_code', 'supplier_stock', 'lead_time_text'].some((k) => formValue(base[k]) !== formValue(form[k]));
+}
+
 export default function BrandNewTab() {
   const navigate = useNavigate();
   const [state, setState] = useState({ loading: true, error: null, data: null });
@@ -190,6 +197,11 @@ export default function BrandNewTab() {
   const [saveError, setSaveError] = useState('');
   const [saving, setSaving] = useState(false);
   const [importing, setImporting] = useState(false); // P36
+  // P49: the form as it was opened (to spot unsaved edits), the "Saved" line, and a failed refresh.
+  const [editBase, setEditBase] = useState(null);
+  const [saved, setSaved] = useState('');
+  const [refreshError, setRefreshError] = useState('');
+  const [retrying, setRetrying] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -198,11 +210,24 @@ export default function BrandNewTab() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Could not load Brand New stock');
       setState({ loading: false, error: null, data });
+      setRefreshError('');
     } catch (err) {
-      setState({ loading: false, error: err.message || 'Could not load Brand New stock', data: null });
+      const msg = err.message || 'Could not load Brand New stock';
+      // P49: a failed REFRESH keeps the list on screen (with Retry); only a failed first load replaces it.
+      setState((s) => (s.data ? { ...s, loading: false } : { loading: false, error: msg, data: null }));
+      setRefreshError(msg);
     }
   }, [navigate]);
   useEffect(() => { load(); }, [load]);
+  const retry = async () => {
+    setRetrying(true);
+    try { await load(); } finally { setRetrying(false); }
+  };
+  useEffect(() => {
+    if (!saved) return undefined;
+    const t = setTimeout(() => setSaved(''), 5000);
+    return () => clearTimeout(t);
+  }, [saved]);
 
   const products = useMemo(() => state.data?.products || [], [state.data]);
   const suppliers = useMemo(() => [...new Set(products.map((p) => p.supplier).filter(Boolean))].sort(), [products]);
@@ -212,10 +237,16 @@ export default function BrandNewTab() {
   const canEdit = ready && state.data?.can_change;
 
   const startEdit = (p) => {
+    // P49: opening another row would throw away unsaved edits — ask first.
+    if (editing && editing !== p.sku && isSupplierFormDirty(editBase, form)
+      && !window.confirm(`You have unsaved changes for ${editing}. Discard them and edit ${p.sku}?`)) return;
+    const next = { supplier: p.supplier || '', supplier_code: p.supplier_code || '', supplier_stock: p.supplier_stock ?? '', lead_time_text: p.lead_time_text || '' };
     setEditing(p.sku);
     setSaveError('');
-    setForm({ supplier: p.supplier || '', supplier_code: p.supplier_code || '', supplier_stock: p.supplier_stock ?? '', lead_time_text: p.lead_time_text || '' });
+    setForm(next);
+    setEditBase(next);
   };
+  const cancelEdit = () => { setEditing(null); setSaveError(''); setEditBase(null); };
   const save = async (e) => {
     e.preventDefault();
     setSaving(true);
@@ -229,7 +260,10 @@ export default function BrandNewTab() {
       if (res.status === 401) { endExpiredSession(navigate); return; }
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Could not save');
+      const savedSku = editing;
       setEditing(null);
+      setEditBase(null);
+      setSaved(`Saved — supplier details for ${savedSku}`); // P49
       await load();
     } catch (err) {
       setSaveError(err.message || 'Could not save');
@@ -239,7 +273,17 @@ export default function BrandNewTab() {
   };
 
   if (state.loading) return <p className="text-sm text-gray-700">Loading Brand New stock…</p>;
-  if (state.error) return <p role="alert" className="text-sm text-red-700">{state.error}</p>;
+  if (state.error) {
+    return (
+      <div className="text-sm">
+        <p role="alert" className="text-red-700">{state.error}</p>
+        {/* P49: try again without reloading the whole page. */}
+        <button type="button" onClick={retry} disabled={retrying} className="mt-2 rounded bg-[#B50B1D] px-4 py-2 font-semibold text-white hover:bg-[#8f0917] disabled:opacity-60">
+          {retrying ? 'Trying again…' : 'Retry'}
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -276,6 +320,16 @@ export default function BrandNewTab() {
         {ready && missing > 0 && <span className="text-amber-800">{missing === 1 ? '1 product has' : `${missing} products have`} no supplier code yet</span>}
       </div>
 
+      {/* P49: confirmation after a save, and a refresh that failed (the list stays as it was). */}
+      <p role="status" aria-live="polite" className={saved ? 'mb-3 rounded bg-green-50 p-2 text-sm text-green-800' : 'sr-only'}>{saved}</p>
+      {refreshError && (
+        <div role="alert" className="mb-3 flex flex-wrap items-center gap-2 rounded bg-amber-50 p-2 text-sm text-amber-900">
+          <span>Could not refresh the list ({refreshError}) — what you see may be out of date.</span>
+          <button type="button" onClick={retry} disabled={retrying} className="rounded border border-[#B50B1D] bg-white px-3 py-1 text-[#B50B1D] hover:bg-red-50 disabled:opacity-60">
+            {retrying ? 'Trying again…' : 'Retry'}
+          </button>
+        </div>
+      )}
       {canEdit && !importing && (
         <button type="button" onClick={() => setImporting(true)} className="mb-3 rounded bg-[#B50B1D] px-4 py-2 text-sm font-semibold text-white hover:bg-[#8f0917]">Import supplier stock</button>
       )}
@@ -303,7 +357,7 @@ export default function BrandNewTab() {
                 <tr key={p.sku} className="bg-gray-50">
                   <td className="border px-3 py-2 align-top">{p.sku}</td>
                   <td colSpan={canEdit ? 9 : 8} className="border px-3 py-2">
-                    <form onSubmit={save} className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4" aria-label={`Supplier details for ${p.sku}`}>
+                    <form onSubmit={save} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); cancelEdit(); } }} className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4" aria-label={`Supplier details for ${p.sku}`}>
                       <div className="sm:col-span-2 lg:col-span-4 font-medium">{p.name} — in our warehouse: {p.stock}</div>
                       <label className="flex flex-col text-sm">Supplier
                         <input aria-label="Supplier" list="brand-new-suppliers" className="rounded border p-2" value={form.supplier} onChange={(e) => setForm((f) => ({ ...f, supplier: e.target.value }))} required maxLength={80} />
@@ -324,7 +378,7 @@ export default function BrandNewTab() {
                       {saveError && <p role="alert" className="sm:col-span-2 lg:col-span-4 text-sm text-red-700">{saveError}</p>}
                       <div className="flex gap-2 sm:col-span-2 lg:col-span-4">
                         <button type="submit" disabled={saving} className="rounded bg-[#B50B1D] px-4 py-2 font-semibold text-white hover:bg-[#8f0917] disabled:opacity-60">{saving ? 'Saving…' : 'Save'}</button>
-                        <button type="button" onClick={() => setEditing(null)} className="rounded border px-4 py-2 hover:bg-gray-100">Cancel</button>
+                        <button type="button" onClick={cancelEdit} className="rounded border px-4 py-2 hover:bg-gray-100">Cancel</button>
                       </div>
                     </form>
                   </td>
