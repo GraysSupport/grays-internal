@@ -23,12 +23,15 @@ check('never pull_request_target (no untrusted-code privilege)', !/pull_request_
 
 console.log('\nguard job');
 check('skipped only for the close event', /guard:\s*\n\s*if: github\.event\.action != 'closed'/.test(wf));
-check('PRs into the default branch pass at once', /if \[ "\$BASE" = "\$DEFAULT" \]; then[\s\S]{0,80}exit 0/.test(wf));
-check('looks for a MERGED PR from the base branch into main', /gh pr list --repo "\$REPO" --state merged --base "\$DEFAULT" --head "\$BASE"/.test(wf));
-check('fails with "Retarget to main first"', /::error title=Retarget to main first::[\s\S]{0,400}exit 1/.test(wf));
+check('PRs into the default branch pass at once', /if \[ "\$BASE" = "\$DEFAULT" \]; then[\s\S]{0,160}exit 0/.test(wf));
+check('looks for a MERGED same-repo PR from the base branch into main', /gh pr list --repo "\$REPO" --state merged --base "\$DEFAULT" --head "\$BASE"[\s\S]{0,120}isCrossRepository == false/.test(wf));
+check('review I1: …and for an OPEN one (a reused branch going to main again is fine)', /gh pr list --repo "\$REPO" --state open --base "\$DEFAULT" --head "\$BASE"/.test(wf));
+check('fails only when merged AND not open again, with "Retarget to main first"', /if \[ -n "\$merged" \] && \[ -z "\$open" \]; then\s*\n\s*echo "::error title=Retarget to main first::[\s\S]{0,400}exit 1/.test(wf));
+check('review I2: the pass paths clear any red mark the flag job left (PATCH → neutral)', (wf.match(/\bclear_flags\b/g) || []).length === 3 && /--method PATCH "repos\/\$REPO\/check-runs\/\$id" -f conclusion='neutral'/.test(wf));
+check('review I3: the merge run has its own concurrency group (an edit can never cancel it)', /group: stacked-pr-guard-\$\{\{ github\.event\.pull_request\.number \}\}-\$\{\{ github\.event\.action == 'closed' && 'closed' \|\| 'live' \}\}/.test(wf));
 
 console.log('\nflag job (when the base PR merges)');
-check('only for a PR merged into the default branch', /flag-stacked-prs:\s*\n\s*if: github\.event\.action == 'closed' && github\.event\.pull_request\.merged == true && github\.event\.pull_request\.base\.ref == github\.event\.repository\.default_branch/.test(wf));
+check('only for a same-repo PR merged into the default branch (review m4: never a fork)', /flag-stacked-prs:\s*\n\s*if: >-\s*\n\s*github\.event\.action == 'closed' && github\.event\.pull_request\.merged == true &&\s*\n\s*github\.event\.pull_request\.base\.ref == github\.event\.repository\.default_branch &&\s*\n\s*github\.event\.pull_request\.head\.repo\.full_name == github\.repository/.test(wf));
 check('finds open PRs whose base is the merged branch', /gh pr list --repo "\$REPO" --state open --base "\$HEAD_REF"/.test(wf));
 check('marks each red with a check run named like the guard job', /check-runs"[\s\S]{0,40}-f name='guard'[\s\S]{0,80}conclusion='failure'/.test(wf));
 check('…and comments "Retarget to main first"', /gh pr comment "\$n"[\s\S]{0,80}Retarget to main first/.test(wf));
@@ -36,6 +39,7 @@ check('…and comments "Retarget to main first"', /gh pr comment "\$n"[\s\S]{0,8
 console.log('\nsafety');
 check('branch names reach the shell only through env vars (no ${{ }} inside run scripts — injection-safe)', runBlocks.length === 2 && runBlocks.every((b) => !/\$\{\{/.test(b)), `${runBlocks.length} run blocks`);
 check('strict shell in both steps', runBlocks.every((b) => /set -euo pipefail/.test(b)));
+check('review m7: gh calls inside loops never read the loop input (</dev/null) and one failure does not stop the rest', (wf.match(/<\/dev\/null/g) || []).length >= 4 && (wf.match(/\|\| echo "::warning::/g) || []).length >= 3);
 check('no app code touched by this workflow (no checkout, no npm)', !/actions\/checkout|npm /.test(wf));
 
 console.log(`\nops-stacked-pr-guard smoke: ${passed} checks passed`);
