@@ -192,14 +192,6 @@ async function handleCustomers(req, res, rest = []) {
     gateClient.release();
   }
 
-  // F6 — Customer-360 unified journey. Reachable as BOTH the REST path
-  // (GET /api/customers/:id/journey) and the query form the rest of the app uses
-  // (GET /api/customers?id=:id&resource=journey) — the query form is the proven-safe
-  // convention across this app (edit page, workorder modal, inbox all use ?id=), so the
-  // front-end calls that and we don't depend on 3-segment path routing on Vercel.
-  // Merges lead_stage_log ∪ workorder_logs (+ delivery records) into one timeline.
-  // Read-only; sits in the general customers area (same access level as the other
-  // customer reads — F9 will formalise nav gating). No message bodies touched (P1 n/a).
   // P47 (owner approved 16 Dec 2026): may the "+ Add Customer" popup show state + postcode yet?
   // Read-only, one segment (GET /api/customers?resource=place-ready → { ready }); true once
   // database update 0027 is in. Same login + workshop gate as every other customer call.
@@ -213,6 +205,14 @@ async function handleCustomers(req, res, rest = []) {
     }
   }
 
+  // F6 — Customer-360 unified journey. Reachable as BOTH the REST path
+  // (GET /api/customers/:id/journey) and the query form the rest of the app uses
+  // (GET /api/customers?id=:id&resource=journey) — the query form is the proven-safe
+  // convention across this app (edit page, workorder modal, inbox all use ?id=), so the
+  // front-end calls that and we don't depend on 3-segment path routing on Vercel.
+  // Merges lead_stage_log ∪ workorder_logs (+ delivery records) into one timeline.
+  // Read-only; sits in the general customers area (same access level as the other
+  // customer reads — F9 will formalise nav gating). No message bodies touched (P1 n/a).
   const wantsJourney = subResource === 'journey' || String(req.query?.resource || '') === 'journey';
   if (wantsJourney) {
     if (req.method !== 'GET') return methodNotAllowed(res, ['GET']);

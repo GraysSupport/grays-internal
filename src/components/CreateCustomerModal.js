@@ -46,10 +46,11 @@ export default function CreateCustomerModal({
   }, [isEdit]);
 
   // A full postcode typed without picking — if the list has it under exactly one state, fill that state.
+  // Review m2: runs only when the postcode or its search changes, so choosing a state by hand afterwards sticks.
   useEffect(() => {
     const only = onlyStateFor(place.postcode, pcSearch);
-    if (only && place.state !== only) setPlace((p) => ({ ...p, state: only }));
-  }, [pcSearch, place.postcode, place.state]);
+    if (only) setPlace((p) => (p.state === only ? p : { ...p, state: only }));
+  }, [pcSearch, place.postcode]);
 
   // Seed form for edit mode
   useEffect(() => {
@@ -74,6 +75,11 @@ export default function CreateCustomerModal({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    // Review m1: a half-typed postcode is stopped here, not after a round trip.
+    if (!isEdit && placeReady && place.postcode && !/^\d{4}$/.test(place.postcode)) {
+      toast.error('Postcode must be 4 digits, e.g. 3025 or 0800 (or blank)');
+      return;
+    }
 
     const toastId = toast.loading(isEdit ? 'Updating customer...' : 'Creating customer...');
 

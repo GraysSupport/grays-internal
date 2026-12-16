@@ -19,10 +19,11 @@ function EditCustomerPage() {
   const pcOptions = useMemo(() => postcodeOptions(pcSearch.matches), [pcSearch]);
   const pickPostcode = (o) => { setForm((f) => ({ ...f, postcode: o.postcode, state: o.state })); setPcOpen(false); };
   // Review m: a full postcode typed without picking — if the list has it under exactly ONE state, fill that state.
+  // P47 review m2: runs only when the postcode or its search changes, so a state chosen by hand afterwards sticks.
   useEffect(() => {
     const only = onlyStateFor(form?.postcode, pcSearch);
-    if (only && form.state !== only) setForm((f) => ({ ...f, state: only }));
-  }, [pcSearch, form?.postcode, form?.state]);
+    if (only) setForm((f) => (f.state === only ? f : { ...f, state: only }));
+  }, [pcSearch, form?.postcode]);
   const pcKeys = useListKeyboard(pcOpen ? pcOptions.length : 0, (i) => pickPostcode(pcOptions[i]), () => setPcOpen(false));
   // The fields appear once the record carries them (database update 0027 applied).
   const hasPlace = Boolean(form) && Object.prototype.hasOwnProperty.call(form, 'state');

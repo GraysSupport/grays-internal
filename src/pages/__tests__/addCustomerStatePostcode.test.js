@@ -100,6 +100,42 @@ test('if the readiness check fails the popup still works without the fields', as
   expect(postBody()).not.toHaveProperty('state');
 });
 
+test('review m1: a half-typed postcode is stopped before anything is sent', async () => {
+  const toast = require('react-hot-toast').default;
+  render(<CreateCustomerModal onClose={jest.fn()} />);
+  const pc = await screen.findByLabelText('Postcode');
+  fillRequired();
+  fireEvent.change(pc, { target: { value: '302' } });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: /create customer/i })); });
+  expect(postBody()).toBeNull();
+  expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/4 digits/));
+});
+
+test('review m2: a state chosen by hand after the postcode filled it sticks', async () => {
+  render(<CreateCustomerModal onClose={jest.fn()} />);
+  const pc = await screen.findByLabelText('Postcode');
+  fireEvent.change(pc, { target: { value: '3025' } });
+  const st = screen.getByLabelText('State');
+  await waitFor(() => expect(st.value).toBe('VIC'));
+  fireEvent.change(st, { target: { value: '' } });
+  await new Promise((r) => setTimeout(r, 50));
+  expect(st.value).toBe('');
+});
+
+test('Escape closes the postcode suggestions first, then the popup', async () => {
+  const onClose = jest.fn();
+  render(<CreateCustomerModal onClose={onClose} />);
+  const pc = await screen.findByLabelText('Postcode');
+  fireEvent.focus(pc);
+  fireEvent.change(pc, { target: { value: '3025' } });
+  await screen.findByRole('listbox', { name: /postcodes/i });
+  fireEvent.keyDown(pc, { key: 'Escape' });
+  expect(screen.queryByRole('listbox', { name: /postcodes/i })).not.toBeInTheDocument();
+  expect(onClose).not.toHaveBeenCalled();
+  fireEvent.keyDown(pc, { key: 'Escape' });
+  expect(onClose).toHaveBeenCalled();
+});
+
 test('edit mode is unchanged: no readiness check and no state/postcode sent', async () => {
   render(<CreateCustomerModal mode="edit" customerId={7} initialForm={{ name: 'Jo', email: 'jo@example.com' }} onClose={jest.fn()} />);
   await screen.findByDisplayValue('Jo');
