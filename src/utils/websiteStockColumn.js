@@ -45,6 +45,8 @@ export const DRIFT_STALE_DAYS = 8;
 export function driftTileSummary(report, now = new Date()) {
   if (!report) return null;
   const c = report.counts || {};
+  // P50: the dashboard asks for the counts-only summary (no rows); every stored report since G25c carries
+  // mismatches + notOnWebsite, so the rows fallback below only matters for the full report.
   const count = Number.isFinite(c.mismatches) || Number.isFinite(c.notOnWebsite)
     ? (Number(c.mismatches) || 0) + (Number(c.notOnWebsite) || 0)
     : (Array.isArray(report.rows) ? report.rows.length : 0);

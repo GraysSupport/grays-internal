@@ -145,7 +145,7 @@ export default function Dashboard() {
     let alive = true;
     (async () => {
       try {
-        const res = await fetch('/api/website-stock?resource=report');
+        const res = await fetch('/api/website-stock?resource=report&summary=1'); // P50: counts only
         const data = await res.json().catch(() => null);
         if (alive && res.ok) setDrift(driftTileSummary(data?.report));
       } catch { /* tile stays hidden */ }
