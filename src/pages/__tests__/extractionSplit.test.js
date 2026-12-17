@@ -1,4 +1,4 @@
-// P54 (owner request 18 Dec 2026) — the collection extraction difference (actual − estimated) is split
+// P59 (owner request 18 Dec 2026) — the collection extraction difference (actual − estimated) is split
 // across the items by equipment size, using the same size factors as the delivery quote (active rate
 // version), instead of equally per unit. OTHER lines get nothing (as before); a product with no
 // category counts as 1.00. The total handed out always equals the difference.

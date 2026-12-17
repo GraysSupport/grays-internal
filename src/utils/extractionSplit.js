@@ -1,4 +1,4 @@
-// P54 (owner request 18 Dec 2026) — split a collection's extraction difference (actual − estimated)
+// P59 (owner request 18 Dec 2026) — split a collection's extraction difference (actual − estimated)
 // across its items by equipment size, using the delivery quote's size factors (active rate version),
 // so a rack carries more of the extra cost than a bench. Same arithmetic as lib/extractionSplit.js
 // (CRA cannot import lib/; scripts/ops-extraction-split-smoke.mjs checks the two agree).

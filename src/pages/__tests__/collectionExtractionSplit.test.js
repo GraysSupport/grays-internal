@@ -1,4 +1,4 @@
-// P54 (owner request 18 Dec 2026) — Collection page: the extraction difference is shown per item,
+// P59 (owner request 18 Dec 2026) — Collection page: the extraction difference is shown per item,
 // split by equipment size (the delivery quote's size factors), no formula on screen.
 import React from 'react';
 import { render, screen, within, waitFor, fireEvent } from '@testing-library/react';

@@ -1,4 +1,4 @@
-// scripts/ops-extraction-split-smoke.mjs — offline smoke for P54 (owner request 18 Dec 2026):
+// scripts/ops-extraction-split-smoke.mjs — offline smoke for P59 (owner request 18 Dec 2026):
 // a collection's extraction difference (actual − estimated) is split across its items by equipment
 // size — the delivery quote's size factors from the ACTIVE rate version — instead of equally per unit.
 //   1. lib and src/utils compute the same shares (CRA can't import lib/).
@@ -12,7 +12,7 @@
 //
 //   node scripts/ops-extraction-split-smoke.mjs
 
-process.env.JWT_SECRET = process.env.JWT_SECRET || 'p54_smoke_secret';
+process.env.JWT_SECRET = process.env.JWT_SECRET || 'p59_smoke_secret';
 
 const jwt = (await import('jsonwebtoken')).default;
 const lib = await import('../lib/extractionSplit.js');
@@ -49,7 +49,7 @@ const HAWKESBURY = [
   ['TEC-PN9179', 1, 400, 'selectorised'], ['TEC-PRSCL', 1, 50, 'plate-loaded'],
 ].map(([product_sku, quantity, purchase_price, delivery_category]) => ({ product_sku, quantity, purchase_price, delivery_category }));
 
-console.log('P54 — the shared arithmetic');
+console.log('P59 — the shared arithmetic');
 {
   const cases = [
     [HAWKESBURY, 13090, V2],
@@ -66,7 +66,7 @@ console.log('P54 — the shared arithmetic');
   }
 }
 
-console.log('P54 — Hawkesbury Oasis (#134): $13,090 difference');
+console.log('P59 — Hawkesbury Oasis (#134): $13,090 difference');
 {
   const shares = lib.extractionShares(HAWKESBURY, 13090, V2);
   const handedOut = HAWKESBURY.reduce((s, it, i) => s + it.quantity * shares[i], 0);
@@ -111,10 +111,10 @@ function fakeClient({ ready = true } = {}) {
         const u = USERS[String(params[0]).toUpperCase()];
         return { rows: u ? [{ id: String(params[0]).toUpperCase(), access: u.access }] : [] };
       }
-      if (/p54:split-ready/.test(t)) return { rows: [{ factors_ready: ready, category_ready: ready }] };
+      if (/p59:split-ready/.test(t)) return { rows: [{ factors_ready: ready, category_ready: ready }] };
       if (/delivery_category_factor|delivery_rate_version|delivery_category FROM product/i.test(t)) {
         if (!ready) { c.aborted = true; throw Object.assign(new Error('relation does not exist'), { code: '42P01' }); }
-        if (/p54:split-factors/.test(t)) return { rows: Object.entries({ treadmills: 1, benches: 0.75, 'racks-rigs': 1.3 }).map(([category_key, factor]) => ({ category_key, factor: String(factor) })) };
+        if (/p59:split-factors/.test(t)) return { rows: Object.entries({ treadmills: 1, benches: 0.75, 'racks-rigs': 1.3 }).map(([category_key, factor]) => ({ category_key, factor: String(factor) })) };
         // Behaves like Postgres: `sku = ANY` is exact-case; only `UPPER(sku) = ANY` folds case.
         // Products are stored as below (one in mixed case) — review I1.
         const PRODUCTS = { TM: 'treadmills', Bn: 'benches', RK: 'racks-rigs' };
@@ -151,7 +151,7 @@ async function call({ method = 'GET', query = {}, body = {}, ready = true } = {}
 }
 const updatesOf = (client, re) => client.sql.filter((q) => re.test(q.t));
 
-console.log('P54 — Apply inventory uses the size-weighted price');
+console.log('P59 — Apply inventory uses the size-weighted price');
 {
   const { res, client } = await call({ method: 'POST', query: { resource: 'apply-inventory', id: '134' } });
   check('apply succeeds', res.statusCode === 200 && res.body?.success === true, JSON.stringify(res.body));
@@ -168,7 +168,7 @@ console.log('P54 — Apply inventory uses the size-weighted price');
   check('committed', client.sql.some((q) => q.t === 'COMMIT'));
 }
 
-console.log('P54 — before migration 0021 the apply still works (old equal split, transaction intact)');
+console.log('P59 — before migration 0021 the apply still works (old equal split, transaction intact)');
 {
   const { res, client } = await call({ method: 'POST', query: { resource: 'apply-inventory', id: '134' }, ready: false });
   check('apply succeeds', res.statusCode === 200 && res.body?.success === true, JSON.stringify(res.body));
@@ -178,7 +178,7 @@ console.log('P54 — before migration 0021 the apply still works (old equal spli
   check('equal split: +101.25 per unit', near(avg[0], 1101.25) && near(avg[1], 151.25) && near(avg[2], 151.25), JSON.stringify(avg));
 }
 
-console.log('P54 — collection detail carries categories + factors');
+console.log('P59 — collection detail carries categories + factors');
 {
   const { res } = await call({ query: { id: '134', include: 'items' } });
   check('200', res.statusCode === 200, JSON.stringify(res.body));
@@ -189,4 +189,4 @@ console.log('P54 — collection detail carries categories + factors');
   check('before 0021: factors null, still 200', before.res.statusCode === 200 && before.res.body.extraction_factors === null);
 }
 
-console.log(`\nP54 extraction split smoke: ${passed} checks passed`);
+console.log(`\nP59 extraction split smoke: ${passed} checks passed`);
