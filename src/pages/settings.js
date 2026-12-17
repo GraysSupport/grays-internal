@@ -12,6 +12,54 @@ import { isPodiumEnabled } from '../utils/featureFlags';
 // /api/podium/oauth/start (403 otherwise).
 const PODIUM_ROLES = ['sales', 'superadmin'];
 
+/**
+ * P51 (owner approved 16 Dec 2026): "Database version NNNN · code expects NNNN" for the superadmin, red when
+ * the code expects a database update that hasn't been applied. Read-only; the server re-checks the role
+ * (GET /api/system?resource=db-version).
+ */
+export function DbVersionLine() {
+  const [state, setState] = useState({ status: 'loading', data: null });
+  useEffect(() => {
+    let gone = false;
+    (async () => {
+      try {
+        const res = await fetch('/api/system?resource=db-version', { headers: authHeaders() });
+        const data = await parseMaybeJson(res);
+        if (gone) return;
+        setState(res.ok && data && 'behind' in data ? { status: 'ready', data } : { status: 'error', data: null });
+      } catch {
+        if (!gone) setState({ status: 'error', data: null });
+      }
+    })();
+    return () => { gone = true; };
+  }, []);
+  if (state.status === 'loading') return <p className="text-sm text-gray-600">Checking the database version…</p>;
+  if (state.status === 'error') return <p role="alert" className="text-sm text-red-700">Couldn't read the database version.</p>;
+  const d = state.data;
+  return (
+    <div className="space-y-2 text-sm">
+      <p className="font-mono text-gray-800" data-testid="db-version-line">
+        Database version {d.database || 'none'} · code expects {d.code_expects || 'none'}
+      </p>
+      {d.behind ? (
+        <p role="alert" className="rounded border border-red-300 bg-red-50 px-2 py-1 text-red-800">
+          This version of the portal expects {d.missing.length === 1 ? 'a database update' : `${d.missing.length} database updates`} that {d.missing.length === 1 ? "hasn't" : "haven't"} been applied: {d.missing.join(', ')}.
+        </p>
+      ) : (
+        <p className="text-green-800">Up to date.</p>
+      )}
+      {d.unrecorded?.length > 0 && (
+        <p className="rounded border border-amber-300 bg-amber-50 px-2 py-1 text-amber-900">
+          Known older updates with no entry in the database's migration list (applied by hand before the list existed): {d.unrecorded.join(', ')}.
+        </p>
+      )}
+      {d.extra?.length > 0 && (
+        <p className="text-gray-700">Also recorded in the database but not part of this build: {d.extra.join(', ')}.</p>
+      )}
+    </div>
+  );
+}
+
 export default function Settings() {
   const [user, setUser] = useState(null);
   const [form, setForm] = useState({ oldPassword: '', newPassword: '', confirmPassword: '' });
@@ -159,6 +207,14 @@ export default function Settings() {
             </button>
           </form>
         </div>
+
+        {/* P51: superadmin only — where the database stands against this build. */}
+        {hasAnyRole(getRoles(), ['superadmin']) && (
+          <div className="bg-white p-6 rounded shadow-md w-full max-w-md">
+            <h2 className="text-xl font-bold mb-2">System</h2>
+            <DbVersionLine />
+          </div>
+        )}
 
         {/* Podium integration — only for users who can hold an individual Podium account */}
         {canConnectPodium && (
