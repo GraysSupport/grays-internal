@@ -111,7 +111,7 @@ const ITEMS = [
 ];
 const CATS = { TM: 'treadmills', BN: 'benches', RK: 'racks-rigs' };
 
-function fakeClient({ ready = true } = {}) {
+function fakeClient({ ready = true, items = ITEMS } = {}) {
   const c = {
     sql: [], aborted: false, released: false,
     release() { c.released = true; },
@@ -141,7 +141,7 @@ function fakeClient({ ready = true } = {}) {
       }
       if (/FROM collections\b.*FOR UPDATE/i.test(t)) return { rows: [{ ...COLL }] };
       if (/FROM collections c/i.test(t)) return { rows: [{ ...COLL }] };
-      if (/FROM collection_items/i.test(t)) return { rows: ITEMS.map((x) => ({ ...x })) };
+      if (/FROM collection_items/i.test(t)) return { rows: items.map((x) => ({ ...x })) };
       if (/FROM product WHERE sku = ANY\(\$1\) FOR UPDATE/i.test(t)) return { rows: params[0].map((sku) => ({ sku, avg_cost: null, stock: 0 })) };
       if (/SET inventory_applied_at = NOW\(\)/i.test(t)) return { rows: [{ inventory_applied_at: '2026-12-18T00:00:00Z' }] };
       return { rows: [], rowCount: 0 };
@@ -158,9 +158,9 @@ function fakeRes() {
   return res;
 }
 const bearer = (id, roles) => `Bearer ${jwt.sign({ id, email: `${id}@graysfitness.com.au`, roles }, process.env.JWT_SECRET, { expiresIn: '1h' })}`;
-async function call({ method = 'GET', query = {}, body = {}, ready = true } = {}) {
+async function call({ method = 'GET', query = {}, body = {}, ready = true, items } = {}) {
   const req = { method, query, body, headers: { authorization: bearer('GS', ['superadmin']), 'x-user-id': 'GS' } };
-  const client = fakeClient({ ready });
+  const client = fakeClient({ ready, items });
   const res = fakeRes();
   await collectionsHandler(req, res, [], { getClient: async () => client });
   return { res, client };
@@ -192,6 +192,18 @@ console.log('P59 — before migration 0021 the apply still works (old equal spli
   const avg = updatesOf(client, /^UPDATE product SET avg_cost/i).map((q) => Number(q.params[0]));
   // 4 product units share 405 → +101.25 each
   check('equal split: +101.25 per unit', near(avg[0], 1101.25) && near(avg[1], 151.25) && near(avg[2], 151.25), JSON.stringify(avg));
+}
+
+console.log('P59 review — the same SKU on two lines adds up (was: second line overwrote the first)');
+{
+  const two = [
+    { collection_items_id: 1, collection_id: 134, product_sku: 'TM', quantity: 2, purchase_price: '1000.00' },
+    { collection_items_id: 2, collection_id: 134, product_sku: 'TM', quantity: 1, purchase_price: '1000.00' },
+  ];
+  const { res, client } = await call({ method: 'POST', query: { resource: 'apply-inventory', id: '134' }, items: two });
+  check('apply succeeds', res.statusCode === 200, JSON.stringify(res.body));
+  const ups = updatesOf(client, /^UPDATE product SET avg_cost/i).map((q) => Number(q.params[1]));
+  check('stock ends at 3 (2 + 1), not 1', ups[ups.length - 1] === 3, JSON.stringify(ups));
 }
 
 console.log('P59 — collection detail carries categories + factors');
