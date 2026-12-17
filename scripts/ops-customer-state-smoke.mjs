@@ -56,6 +56,11 @@ console.log('\ncustomer API (api/[...path].js)');
   check('…left untouched when the body does not send them', /place\.sent/.test(fn));
   check('…postcode checked against the state via the postcode list (placeMismatch)', /placeMismatch\(client, place\)/.test(fn));
   check('workshop logins are still refused first (G17)', fn.indexOf('refuseWorkshop') < fn.indexOf('readCustomerPlace'));
+  // P47 (owner approved 16 Dec 2026): the Add Customer popup asks whether 0027 is in.
+  const probe = fn.slice(fn.indexOf("=== 'place-ready'"), fn.indexOf('// F6 — Customer-360'));
+  check("P47: GET ?resource=place-ready answers { ready } from customerPlaceReady (one segment)", /'place-ready'/.test(fn) && /ready: await customerPlaceReady\(pc\)/.test(probe));
+  check('P47: …GET only, after the workshop gate, and it releases its connection', /methodNotAllowed\(res, \['GET'\]\)/.test(probe) && fn.indexOf('refuseWorkshop') < fn.indexOf("'place-ready'") && /pc\.release\(\)/.test(probe));
+  check('P47: …read-only (no INSERT/UPDATE in the probe)', probe.length > 0 && !/\b(INSERT|UPDATE|DELETE)\b/.test(probe));
 }
 
 console.log("\nDirector's sales by state");

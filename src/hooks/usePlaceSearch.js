@@ -56,6 +56,35 @@ export function placeListNote({ suburb, picked, search, options }) {
   return 'Not in the postcode list — check the spelling or pick a suburb from the list. You can still save it as typed.';
 }
 
+// P11 (owner approved 14 Dec 2026): the customer's own state + postcode (migration 0027). Shared by Edit
+// Customer and, since P47 (16 Dec 2026), the "+ Add Customer" popup.
+export const CUSTOMER_STATES = ['VIC', 'NSW', 'ACT', 'TAS', 'QLD', 'WA', 'SA', 'NT'];
+/** One option per postcode + state from the postcode list (localities shown as a hint). */
+export function postcodeOptions(matches = [], limit = 12) {
+  const seen = new Set();
+  const out = [];
+  for (const m of matches) {
+    const key = `${m.postcode}-${m.state}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const places = String(m.localities || '').split(',').map((x) => x.trim()).filter(Boolean);
+    out.push({ key, postcode: m.postcode, state: m.state, hint: places.slice(0, 3).join(', ') + (places.length > 3 ? ' …' : '') });
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+/** The postcode box takes digits only, 4 at most. */
+export const postcodeInput = (value) => String(value ?? '').replace(/\D/g, '').slice(0, 4);
+/**
+ * Review m (P11): a full postcode typed without picking — if the list has it under exactly ONE state,
+ * that state; otherwise null (leave the state as it is).
+ */
+export function onlyStateFor(postcode, search) {
+  if (!/^\d{4}$/.test(String(postcode || '')) || search?.status !== 'ready' || search.query !== postcode) return null;
+  const states = [...new Set((search.matches || []).filter((m) => m.postcode === postcode).map((m) => m.state))];
+  return states.length === 1 ? states[0] : null;
+}
+
 /** Debounced lookup. status: idle | loading | ready | unavailable */
 export default function usePlaceSearch(query, { delay = 250 } = {}) {
   const [state, setState] = useState({ matches: [], status: 'idle', query: '' });

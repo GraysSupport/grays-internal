@@ -161,7 +161,9 @@ console.log('API — /api/website-stock?resource=golive (superadmin, read-only)'
     res.status = (c) => { res.statusCode = c; return res; };
     res.json = (p) => { res.payload = p; return res; };
     res.setHeader = (k, v) => { res.headers[k] = v; };
-    const db = fakeDb();
+    // The handler checks against the real clock (no `now` hook), so the stored report must be recent
+    // relative to today — a fixed date made this suite go red once it was more than a week old (17 Dec 2026).
+    const db = fakeDb({ report: { ...goodReport, created_at: new Date(Date.now() - 24 * 3600 * 1000) } });
     let released = 0;
     db.release = () => { released += 1; };
     let wooCalls = 0;
