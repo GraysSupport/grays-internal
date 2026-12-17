@@ -154,7 +154,7 @@ export default function Settings() {
                 required
               />
             ))}
-            <button type="submit" className="w-full bg-blue-500 text-white py-2 rounded hover:bg-blue-600">
+            <button type="submit" className="w-full bg-[#B50B1D] text-white py-2 rounded hover:bg-[#8f0917]">
               Change Password
             </button>
           </form>
@@ -231,7 +231,7 @@ export default function Settings() {
                   type="button"
                   onClick={connectPodium}
                   disabled={connecting}
-                  className="w-full bg-blue-500 text-white py-2 rounded hover:bg-blue-600 disabled:opacity-60"
+                  className="w-full bg-[#B50B1D] text-white py-2 rounded hover:bg-[#8f0917] disabled:opacity-60"
                 >
                   {connecting ? 'Redirecting…' : 'Connect my Podium account'}
                 </button>

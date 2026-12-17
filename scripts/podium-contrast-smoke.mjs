@@ -334,6 +334,9 @@ const rel = (p) => relative(ROOT, p).split(sep).join('/');
 /**
  * F33: the CTA surfaces, deferred to Nick with a measurement instead of a question.
  *
+ * P45 (17 Dec 2026): the blue half is RESOLVED — every bg-blue-500 primary button is Brand Red and
+ * only the amber pair below is still deferred. The history that follows is kept for context.
+ *
  * These are REAL failures — `bg-blue-500` + white is 3.68:1 and `bg-amber-500` + white is
  * 2.15:1, the same two F30 darkened inside the inbox. They are exempted rather than fixed
  * because the remedy is a one-step darkening of EVERY primary button in the portal (18 surfaces
@@ -351,12 +354,15 @@ const rel = (p) => relative(ROOT, p).split(sep).join('/');
  * `text-blue-500 on bg-white` is likewise absent: it is link text, not a button surface, so
  * fixing it changes no button.
  */
-const CTA_DEFERRED = ['text-white on bg-blue-500', 'text-white on bg-amber-500'];
+// P45 (owner approved 16 Dec 2026): the last 14 `bg-blue-500` primary buttons are Brand Red #B50B1D
+// (white on #B50B1D passes AA), so the blue deferral is gone; only the amber pair stays deferred.
+const CTA_DEFERRED = ['text-white on bg-amber-500'];
 
 /** Sites the exemption above covers, pinned so it cannot quietly grow to new pages. */
 // P40 (14 Dec 2026): the Add/Edit product submit button and Products "+ Add Product" moved to
 // Brand Red #B50B1D → 16 → 14.
-const CTA_DEFERRED_SITES = { 'bg-blue-500': 14, 'bg-amber-500': 2 };
+// P45 (16 Dec 2026): 14 → 0 — the bg-blue-500 entry is removed; a new one now fails the pairing check outright.
+const CTA_DEFERRED_SITES = { 'bg-amber-500': 2 };
 
 function main() {
   console.log('portal contrast smoke (F30 inbox + F33 portal-wide) — pure, no DOM, no network\n');
@@ -560,7 +566,8 @@ function main() {
       pairs.length === 0, `\n    ${pairs.join('\n    ')}`);
 
     // The exemption is only honest if what it covers stays fixed. Counting the SURFACES (not the
-    // failures) means a new blue-500 button on a new page breaks this line instead of being
+    // failures) means a new amber-500 button on a new page breaks this line instead of being
+    // (since P45 a new blue-500 is caught by the zero-count check further down)
     // quietly absorbed by the allowlist.
     for (const [token, expected] of Object.entries(CTA_DEFERRED_SITES)) {
       const actual = sources.reduce(
@@ -568,7 +575,12 @@ function main() {
       check(`the deferred CTA set is still exactly ${expected} × ${token}`, actual === expected,
         `found ${actual} — either a new one was added, or the decision landed and this line should go`);
     }
-    check('nothing else is exempted', CTA_DEFERRED.length === 2);
+    check('nothing else is exempted', CTA_DEFERRED.length === 1);
+    // P45: no blue-500 primary button is left anywhere in the portal (Brand Red is the only primary colour).
+    {
+      const blue = sources.reduce((n, [, src]) => n + (src.match(/\bbg-blue-500\b/g) || []).length, 0);
+      check('P45: no bg-blue-500 surface left in src (count 0)', blue === 0, `found ${blue}`);
+    }
 
     // ANCESTOR SURFACES — pinned by source, because failingPairs provably cannot reach them:
     // the text carries no background of its own, the surface comes from a parent element. Code
