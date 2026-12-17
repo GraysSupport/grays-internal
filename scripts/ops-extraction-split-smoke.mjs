@@ -66,6 +66,22 @@ console.log('P59 — the shared arithmetic');
   }
 }
 
+console.log('P59 — Cap at $0 (owner, 18 Dec 2026): a saving never takes an item below $0');
+{
+  // Hawkesbury with a $9,000 SAVING: the $50 benches/racks would go far below $0 uncapped.
+  const shares = lib.extractionShares(HAWKESBURY, -9000, V2);
+  const eff = HAWKESBURY.map((it, i) => Number(it.purchase_price) + shares[i]);
+  check('no item ends below $0', eff.every((e) => e >= -1e-9), eff.filter((e) => e < 0).join(','));
+  const handedOut = HAWKESBURY.reduce((s, it, i) => s + it.quantity * shares[i], 0);
+  check('the whole saving is still shared out', near(handedOut, -9000, 1e-6), String(handedOut));
+  check('the $50 half rack stops at exactly $0', near(eff[HAWKESBURY.findIndex((x) => x.product_sku === 'TEC-RK001')], 0));
+  const ui2 = ui.extractionShares(HAWKESBURY, -9000, V2);
+  check('lib and src agree on the capped split', shares.every((v, i) => near(v, ui2[i])));
+  const all0 = lib.extractionShares(HAWKESBURY, -1e7, V2);
+  check('a saving bigger than everything stops every item at $0 (rest dropped)',
+    HAWKESBURY.every((it, i) => near(Number(it.purchase_price) + all0[i], 0)));
+}
+
 console.log('P59 — Hawkesbury Oasis (#134): $13,090 difference');
 {
   const shares = lib.extractionShares(HAWKESBURY, 13090, V2);
