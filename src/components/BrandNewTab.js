@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { authHeaders } from '../utils/auth';
 import { endExpiredSession } from '../utils/session';
 import { melbourneTime } from '../utils/websiteStockColumn';
-import { parseCsv, readXlsx, detectColumns, headerRowIndex, tableToRows } from '../utils/supplierFile'; // P36
+import { parseCsv, readXlsx, listXlsxSheets, decodeTextFile, detectColumns, headerRowIndex, tableToRows } from '../utils/supplierFile'; // P36, P46
 
 // P35 (owner approved 14 Dec 2026) — the "Brand New" tab on Products. Brand New products stay in the
 // normal product list (condition = New); this tab shows OUR warehouse stock next to what the SUPPLIER
@@ -28,12 +28,13 @@ const EMPTY = { supplier: '', supplier_code: '', supplier_stock: '', lead_time_t
 // utils/supplierFile), columns found by heading (changeable), Preview (writes nothing) → Apply (exactly
 // the previewed changes; refused if stock changed since). Only supplier stock changes — never our
 // warehouse stock, never the website. PDFs: send to Claude in a session to make this spreadsheet.
-function readFileAs(file, kind) {
+// P46: every file is read as bytes (CSV text is decoded by decodeTextFile: UTF-16 / UTF-8 / Windows-1252).
+function readFileAs(file) {
   return new Promise((resolve, reject) => {
     const r = new FileReader();
     r.onload = () => resolve(r.result);
     r.onerror = () => reject(new Error('Could not read that file'));
-    if (kind === 'text') r.readAsText(file); else r.readAsArrayBuffer(file);
+    r.readAsArrayBuffer(file);
   });
 }
 
@@ -41,7 +42,7 @@ function SupplierImportPanel({ suppliers, onApplied, onClose }) {
   const navigate = useNavigate();
   // Review I3: no default — the person must choose which supplier the file is from.
   const [supplier, setSupplier] = useState('');
-  const [file, setFile] = useState(null); // { name, table, header }
+  const [file, setFile] = useState(null); // { name, table, header, buffer?, sheets?, sheet? }
   const [cols, setCols] = useState({ code: -1, stock: -1 });
   const [plan, setPlan] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -57,13 +58,32 @@ function SupplierImportPanel({ suppliers, onApplied, onClose }) {
     try {
       const isXlsx = /\.xlsx$/i.test(f.name);
       if (!isXlsx && !/\.(csv|txt|tsv)$/i.test(f.name)) throw new Error('Choose an Excel .xlsx or a CSV file (for a PDF, send it to Claude to turn into a spreadsheet)');
-      const table = isXlsx ? await readXlsx(await readFileAs(f, 'buffer')) : parseCsv(await readFileAs(f, 'text'));
-      const header = headerRowIndex(table);
-      setFile({ name: f.name, table, header });
-      setCols(detectColumns(table[header] || []));
+      const buffer = await readFileAs(f);
+      if (isXlsx) {
+        // P46: a workbook with several sheets — list them in workbook order (hidden ones marked) and read the first visible one.
+        const sheets = await listXlsxSheets(buffer);
+        const visible = sheets.filter((x) => !x.hidden);
+        const sheet = (visible[0] || sheets[0])?.name || '';
+        await showTable({ name: f.name, buffer, sheets, sheet }, await readXlsx(buffer, sheet ? { sheet } : undefined));
+      } else {
+        // P46: UTF-8, else Windows-1252 (Excel's "CSV"), so accents aren't garbled.
+        await showTable({ name: f.name }, parseCsv(decodeTextFile(buffer)));
+      }
     } catch (e) {
       setError(e.message || 'Could not read that file');
     }
+  };
+  const showTable = async (meta, table) => {
+    const header = headerRowIndex(table);
+    setFile({ ...meta, table, header });
+    setCols(detectColumns(table[header] || []));
+  };
+  // P46: read another sheet of the same workbook.
+  const pickSheet = async (name) => {
+    if (!file?.buffer) return;
+    setError(''); setPlan(null); setDone('');
+    try { await showTable({ ...file, sheet: name }, await readXlsx(file.buffer, { sheet: name })); }
+    catch (e) { setError(e.message || 'Could not read that sheet'); }
   };
   const post = async (resource, body) => {
     const res = await fetch(`/api/brand-new?resource=${resource}`, { method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(body) });
@@ -83,7 +103,10 @@ function SupplierImportPanel({ suppliers, onApplied, onClose }) {
     try {
       const data = await post('import-apply', { supplier: plan.supplier, rows, file_name: file.name, expected: plan.changes.map((c) => ({ sku: c.sku, old: c.old, new: c.new })) });
       if (data) {
-        setDone(`Applied ${data.applied} change${data.applied === 1 ? '' : 's'} to ${plan.supplier} supplier stock.`);
+        // P46: re-stated figures are stamped "confirmed" (Supplier stock updated = now), not left looking old.
+        const parts = [`Applied ${data.applied} change${data.applied === 1 ? '' : 's'} to ${plan.supplier} supplier stock`];
+        if (data.confirmed > 0) parts.push(`${data.confirmed} unchanged figure${data.confirmed === 1 ? '' : 's'} confirmed (date updated)`);
+        setDone(`${parts.join('; ')}.`);
         setPlan(null);
         await onApplied();
       }
@@ -110,6 +133,13 @@ function SupplierImportPanel({ suppliers, onApplied, onClose }) {
             onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; pick(f); }} />
         </label>
       </div>
+      {file?.sheets?.length > 1 && (
+        <label className="mt-2 flex flex-col sm:w-1/3">Sheet
+          <select aria-label="Sheet" className="rounded border p-2" value={file.sheet} onChange={(e) => pickSheet(e.target.value)} disabled={busy}>
+            {file.sheets.map((x) => <option key={x.name} value={x.name}>{x.name}{x.hidden ? ' (hidden)' : ''}</option>)}
+          </select>
+        </label>
+      )}
       {file && (
         <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
           <label className="flex flex-col">Supplier code column
@@ -170,11 +200,14 @@ function SupplierImportPanel({ suppliers, onApplied, onClose }) {
           {plan.duplicates.length > 0 && (
             <p className="mt-1 text-amber-800">Listed twice: {plan.duplicates.map((d) => `${d.code} (rows ${d.lines.join(', ')})`).join('; ')}</p>
           )}
-          {n > 0 && (
+          {(n > 0 || plan.unchanged > 0) && (
             <button type="button" disabled={busy} onClick={apply} className="mt-2 rounded bg-[#B50B1D] px-4 py-2 font-semibold text-white hover:bg-[#8f0917] disabled:opacity-60">
-              {busy ? 'Applying…' : `Apply ${n} change${n === 1 ? '' : 's'} to ${plan.supplier}`}
+              {busy ? 'Applying…' : n > 0
+                ? `Apply ${n} change${n === 1 ? '' : 's'} to ${plan.supplier}`
+                : `Confirm ${plan.unchanged} unchanged figure${plan.unchanged === 1 ? '' : 's'} for ${plan.supplier}`}
             </button>
           )}
+          {plan.unchanged > 0 && <p className="mt-1 text-gray-700">Unchanged figures are stamped as confirmed today (Supplier stock updated) when you apply.</p>}
         </div>
       )}
     </section>

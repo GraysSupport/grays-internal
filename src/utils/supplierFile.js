@@ -83,31 +83,58 @@ const colIndex = (ref) => {
   return n - 1;
 };
 
-/** .xlsx (ArrayBuffer) → rows of strings from the FIRST sheet. */
-export async function readXlsx(buffer, { inflateRaw = browserInflateRaw } = {}) {
+const partPath = (target) => (target.startsWith('/') ? target.slice(1) : `xl/${target.replace(/^\.\//, '')}`);
+
+/** Open the zip once; `get(name)` → the part's text or null (names matched ignoring case). */
+function openXlsx(buffer, inflateRaw) {
   const view = new DataView(buffer);
   if (view.byteLength < 22) throw notXlsx();
   const files = zipEntries(view);
   // Review m: part names are matched ignoring case (some writers capitalise them differently).
   const lower = new Map([...files.keys()].map((k) => [k.toLowerCase(), k]));
-  const get = async (name) => { const k = lower.get(String(name).toLowerCase()); return k ? readEntry(view, files.get(k), inflateRaw) : null; };
-  let sheetPath = 'xl/worksheets/sheet1.xml';
+  return async (name) => { const k = lower.get(String(name).toLowerCase()); return k ? readEntry(view, files.get(k), inflateRaw) : null; };
+}
+
+/** P46: every sheet in workbook order → [{ name, path, hidden }]. Empty when the workbook can't be read. */
+async function sheetsOf(get) {
   const wb = await get('xl/workbook.xml');
   const rels = await get('xl/_rels/workbook.xml.rels');
-  if (wb && rels) {
-    const first = byTag(xml(wb), 'sheet')[0];
-    const rid = first?.getAttribute('r:id') || first?.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
-    const rel = byTag(xml(rels), 'Relationship').find((r) => r.getAttribute('Id') === rid);
-    const target = rel?.getAttribute('Target');
-    if (target) sheetPath = target.startsWith('/') ? target.slice(1) : `xl/${target.replace(/^\.\//, '')}`;
+  if (!wb || !rels) return [];
+  const relList = byTag(xml(rels), 'Relationship');
+  return byTag(xml(wb), 'sheet').map((sh) => {
+    const rid = sh.getAttribute('r:id') || sh.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
+    const target = relList.find((r) => r.getAttribute('Id') === rid)?.getAttribute('Target');
+    const state = sh.getAttribute('state') || '';
+    return { name: sh.getAttribute('name') || '', path: target ? partPath(target) : null, hidden: state === 'hidden', veryHidden: state === 'veryHidden' };
+  }).filter((x) => x.path);
+}
+
+/** P46 (owner approved 16 Dec 2026): the sheet names of an .xlsx, so the person can pick one. */
+export async function listXlsxSheets(buffer, { inflateRaw = browserInflateRaw } = {}) {
+  // Review m5: "very hidden" sheets (deliberately invisible in Excel) are left out of the list.
+  return (await sheetsOf(openXlsx(buffer, inflateRaw))).filter((x) => !x.veryHidden).map(({ name, hidden }) => ({ name, hidden }));
+}
+
+/** .xlsx (ArrayBuffer) → rows of strings from the chosen sheet (P46: `sheet` = its name), else the FIRST. */
+export async function readXlsx(buffer, { inflateRaw = browserInflateRaw, sheet: sheetName } = {}) {
+  const get = openXlsx(buffer, inflateRaw);
+  let sheetPath = 'xl/worksheets/sheet1.xml';
+  const sheets = await sheetsOf(get);
+  if (sheetName != null && sheetName !== '') {
+    const chosen = sheets.find((x) => x.name === sheetName);
+    if (!chosen) throw new Error(`This workbook has no sheet called "${sheetName}"`);
+    sheetPath = chosen.path;
+  } else if (sheets.length) {
+    sheetPath = sheets[0].path;
   }
+  const rels = await get('xl/_rels/workbook.xml.rels');
   const sheet = await get(sheetPath);
   if (!sheet) throw notXlsx();
   let sharedPath = 'xl/sharedStrings.xml';
   if (rels) {
     const rel = byTag(xml(rels), 'Relationship').find((r) => /\/sharedStrings$/.test(r.getAttribute('Type') || ''));
     const t = rel?.getAttribute('Target');
-    if (t) sharedPath = t.startsWith('/') ? t.slice(1) : `xl/${t.replace(/^\.\//, '')}`;
+    if (t) sharedPath = partPath(t);
   }
   const sharedText = await get(sharedPath);
   const shared = sharedText ? byTag(xml(sharedText), 'si').map(textOf) : [];
@@ -128,6 +155,23 @@ export async function readXlsx(buffer, { inflateRaw = browserInflateRaw } = {}) 
     rows[idx >= 0 ? idx : rows.length] = cells;
   }
   return rows;
+}
+
+/**
+ * P46: a CSV/text file's bytes → text. UTF-8 first (a BOM is dropped); if the bytes aren't valid UTF-8 —
+ * typically Excel's "CSV" saved in Windows-1252 — read them as Windows-1252, so "Café" and "–" survive.
+ */
+export function decodeTextFile(buffer) {
+  let u8 = new Uint8Array(buffer);
+  // Review I1: Excel's "Unicode Text" export is UTF-16 with a byte-order mark — honour it first.
+  if (u8[0] === 0xff && u8[1] === 0xfe) return new TextDecoder('utf-16le').decode(u8.subarray(2));
+  if (u8[0] === 0xfe && u8[1] === 0xff) return new TextDecoder('utf-16be').decode(u8.subarray(2));
+  if (u8[0] === 0xef && u8[1] === 0xbb && u8[2] === 0xbf) u8 = u8.subarray(3);
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(u8);
+  } catch {
+    return new TextDecoder('windows-1252').decode(u8);
+  }
 }
 
 const CODE_RE = /\b(code|sku|item|part|product\s*(no|number|code|#))\b/i;

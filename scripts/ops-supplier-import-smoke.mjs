@@ -113,13 +113,17 @@ console.log('\nPOST ?resource=import-preview');
   check('import resources are POST only', get.res.statusCode === 405);
 }
 
+const stockWrites = (db) => db.st.writes.filter((w) => /p36:apply/.test(w.t)); // P46: the confirm stamp is a separate, date-only UPDATE
 console.log('\nPOST ?resource=import-apply');
 const EXPECTED = [{ sku: 'MSLBPL06', old: 4, new: 6 }, { sku: 'MSLBSE03', old: null, new: 2 }];
 {
   const { res, db } = await call('import-apply', STAFF, { supplier: 'MasterKraft', rows: FILE, file_name: 'mk-stock-dec.xlsx', expected: EXPECTED });
   check('applies exactly the previewed changes, in one transaction', res.statusCode === 200 && res.body.applied === 2 && db.st.sql.includes('BEGIN') && db.st.sql.at(-1) === 'COMMIT', JSON.stringify(res.body));
-  check('review I2: ONE batched update + ONE batched log insert for the whole file (not two per row)', db.st.writes.length === 1 && db.st.logs.length === 1 && /unnest\(\$1::varchar\[\], \$2::int\[\]\)/.test(db.st.writes[0].t));
-  check('…the update carries exactly the two changed SKUs and their new stock', JSON.stringify(db.st.writes[0].params[0]) === JSON.stringify(['MSLBPL06', 'MSLBSE03']) && JSON.stringify(db.st.writes[0].params[1]) === JSON.stringify([6, 2]));
+  check('review I2: ONE batched update + ONE batched log insert for the whole file (not two per row)', stockWrites(db).length === 1 && db.st.logs.length === 1 && /unnest\(\$1::varchar\[\], \$2::int\[\]\)/.test(stockWrites(db)[0].t));
+  check('…the update carries exactly the two changed SKUs and their new stock', JSON.stringify(stockWrites(db)[0].params[0]) === JSON.stringify(['MSLBPL06', 'MSLBSE03']) && JSON.stringify(stockWrites(db)[0].params[1]) === JSON.stringify([6, 2]));
+  // P46: re-stated figures are stamped confirmed (date only; stock untouched; not logged).
+  const confirm = db.st.writes.filter((w) => /p46:confirm/.test(w.t));
+  check('P46: unchanged figures are stamped "confirmed" in the same transaction (last_supplier_update only)', res.body.confirmed === res.body.unchanged && (res.body.unchanged === 0 ? confirm.length === 0 : confirm.length === 1 && /SET last_supplier_update = now\(\)/.test(confirm[0].t) && !/supplier_stock =/.test(confirm[0].t)), JSON.stringify({ body: res.body, confirm: confirm.map((w) => w.params) }));
   check('…rows locked while re-checking (FOR UPDATE)', db.st.sql.some((s) => /p36:supplier-rows/.test(s) && /FOR UPDATE/.test(s)));
   check('…supplier stock + last update stamped; product (our stock) never touched', /SET supplier_stock = v\.stock, last_supplier_update = now\(\)/.test(db.st.writes[0].t) && !db.st.sql.some((s) => /UPDATE product\b/i.test(s)));
   const lp = db.st.logs[0];
@@ -135,8 +139,10 @@ const EXPECTED = [{ sku: 'MSLBPL06', old: 4, new: 6 }, { sku: 'MSLBSE03', old: n
   check('apply without the previewed list → 400 (preview first)', nox.res.statusCode === 400);
   const nolog = await call('import-apply', STAFF, { supplier: 'MasterKraft', rows: FILE, file_name: 'x.csv', expected: EXPECTED }, makeDb({ logReady: false }));
   check('before 0026 (no change log yet) → 409, nothing written', nolog.res.statusCode === 409 && /0026/.test(nolog.res.body.error) && nolog.db.st.writes.length === 0);
+  const confirmOnly = await call('import-apply', STAFF, { supplier: 'MasterKraft', rows: [{ code: 'FB-04', stock: '7', line: 2 }], file_name: 'x.csv', expected: [] }, makeDb({ logReady: false }));
+  check('review m3 (P46): confirming unchanged figures works before 0026 (no change log needed)', confirmOnly.res.statusCode === 200 && confirmOnly.res.body.applied === 0 && stockWrites(confirmOnly.db).length === 0, JSON.stringify(confirmOnly.res.body));
   const none = await call('import-apply', STAFF, { supplier: 'MasterKraft', rows: [{ code: 'FB-04', stock: '7', line: 2 }], file_name: 'x.csv', expected: [] });
-  check('nothing to change → 200 applied 0, no writes', none.res.statusCode === 200 && none.res.body.applied === 0 && none.db.st.writes.length === 0);
+  check('nothing to change → 200 applied 0, no stock written or logged (P46: the re-stated figure is only stamped confirmed)', none.res.statusCode === 200 && none.res.body.applied === 0 && stockWrites(none.db).length === 0 && none.db.st.logs.length === 0 && none.res.body.confirmed === none.res.body.unchanged, JSON.stringify(none.res.body));
 }
 
 console.log('\nmigration 0026 + safety');

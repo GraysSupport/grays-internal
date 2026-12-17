@@ -31,7 +31,7 @@ const PRODUCTS = [
   { sku: 'MSK-BN8291', brand: 'MKT', name: 'Masterkraft Olympic Squat Power Rack', stock: 2, price: '2150.00', condition: 'New' },
   { sku: 'LIF-95T', brand: 'LF', name: '95T Treadmill', stock: 3, price: '4995.00', condition: 'CS' },
 ];
-function makeDb({ ready = true, rows = { MSLBPL06: { supplier: 'MasterKraft', supplier_code: 'RH-01', supplier_stock: 4, last_supplier_update: '2026-12-14T00:00:00Z', lead_time_text: '1–2 weeks' } }, failWith } = {}) {
+function makeDb({ ready = true, rows = { MSLBPL06: { supplier: 'MasterKraft', supplier_code: 'RH-01', supplier_stock: 4, last_supplier_update: '2026-12-14T00:00:00Z', lead_time_text: '1–2 weeks' } }, failWith, logReady = true } = {}) {
   const st = { sql: [], writes: [] };
   return {
     st,
@@ -45,6 +45,8 @@ function makeDb({ ready = true, rows = { MSLBPL06: { supplier: 'MasterKraft', su
       if (/p35:list/.test(t)) {
         return { rows: PRODUCTS.filter((p) => p.condition === 'New').map((p) => ({ ...p, ...(ready ? (rows[p.sku] || { supplier: null, supplier_code: null, supplier_stock: null, last_supplier_update: null, lead_time_text: null }) : {}) })) };
       }
+      if (/p46:log-ready/.test(t)) return { rows: [{ ready: logReady }] };
+      if (/p46:before/.test(t)) return { rows: rows[params[0]] ? [{ supplier_stock: rows[params[0]].supplier_stock }] : [] };
       if (/p35:product/.test(t)) return { rows: PRODUCTS.filter((p) => p.sku === params[0]).map((p) => ({ sku: p.sku, condition: p.condition })) };
       if (/^(INSERT|UPDATE|DELETE)/i.test(t)) {
         if (failWith) { const e = new Error('dup'); e.code = failWith; e.constraint = 'supplier_products_code_uq'; throw e; }
@@ -100,12 +102,32 @@ console.log('\nGET /api/brand-new');
   check('workshop logins → 403 (Products is not open to them, G17)', wk.res.statusCode === 403 && tc.res.statusCode === 403);
 }
 
+console.log('\nP46: hand edits of supplier stock are logged (source = edit)');
+{
+  const editLog = (db) => db.st.writes.filter((x) => /p46:edit-log/.test(x.t));
+  const a = await call('PUT', STAFF, { query: { sku: 'MSLBPL06' }, body: { supplier: 'MasterKraft', supplier_code: 'RH-01', supplier_stock: 9, lead_time_text: '1–2 weeks' } });
+  const l = editLog(a.db)[0];
+  check('4 → 9 by hand → one supplier_stock_log row: old 4, new 9, source edit, who', a.res.statusCode === 200 && editLog(a.db).length === 1 && /'edit'/.test(l.t) && l.params[3] === 4 && l.params[4] === 9 && l.params.includes('SF') && l.params.includes('RH-01'), JSON.stringify(a.db.st.writes));
+  const b = await call('PUT', STAFF, { query: { sku: 'MSLBPL06' }, body: { supplier: 'MasterKraft', supplier_code: 'RH-01', supplier_stock: 4, lead_time_text: '2–3 weeks' } });
+  check('review m1: saves of the same SKU are serialised (advisory lock) before the old figure is read', (() => { const i = a.db.st.sql.findIndex((x) => /p46:sku-lock/.test(x) && /pg_advisory_xact_lock/.test(x)); return i > a.db.st.sql.indexOf('BEGIN') && i < a.db.st.sql.findIndex((x) => /p46:before/.test(x)); })());
+  check('same stock (only the lead time changed) → nothing logged', b.res.statusCode === 200 && editLog(b.db).length === 0);
+  const c = await call('PUT', STAFF, { query: { sku: 'MSK-BN8291' }, body: { supplier: 'MasterKraft', supplier_code: 'BN8291', supplier_stock: 6 } });
+  check('first figure for a product (none → 6) is logged with old = blank', editLog(c.db).length === 1 && editLog(c.db)[0].params[3] === null && editLog(c.db)[0].params[4] === 6);
+  const d = await call('PUT', STAFF, { query: { sku: 'MSLBPL06' }, body: { supplier: 'MasterKraft', supplier_code: 'RH-01', supplier_stock: 9 }, db: makeDb({ logReady: false }) });
+  check('before migration 0026 (no log table) the edit still saves, nothing logged (42P01-safe)', d.res.statusCode === 200 && editLog(d.db).length === 0 && d.db.st.writes.length === 1);
+  const e = await call('PUT', STAFF, { query: { sku: 'MSLBPL06' }, body: { supplier: 'MasterKraft', supplier_code: 'RH-01', supplier_stock: 9 }, db: makeDb({ failWith: '23505' }) });
+  check('a refused save (duplicate code) rolls back — no log row, 409', e.res.statusCode === 409 && e.db.st.sql.includes('ROLLBACK') && editLog(e.db).length === 0);
+}
+
 console.log('\nPUT /api/brand-new?sku=');
 {
   const { res, db } = await call('PUT', STAFF, { query: { sku: 'MSK-BN8291' }, body: { supplier: 'MasterKraft', supplier_code: 'BN8291', supplier_stock: 6, lead_time_text: '1–2 weeks' } });
   const w = db.st.writes[0];
   check('staff can set the supplier row (upsert)', res.statusCode === 200 && w && /INSERT INTO supplier_products/.test(w.t) && /ON CONFLICT \(sku\) DO UPDATE/.test(w.t) && w.params.includes('BN8291') && w.params.includes(6), JSON.stringify(db.st.writes));
-  check('…stamping is decided in the same statement (new, non-blank stock only; no separate read)', /IS DISTINCT FROM supplier_products\.supplier_stock/.test(w.t) && /EXCLUDED\.supplier_stock IS NOT NULL/.test(w.t) && !db.st.sql.some((s) => /SELECT supplier_stock FROM supplier_products/.test(s)));
+  // P46: the old figure is read FOR UPDATE inside the same transaction (for the edit log) — still race-safe;
+  // the date stamp is still decided by the upsert itself.
+  check('…stamping is decided in the upsert (new, non-blank stock only); the only read is FOR UPDATE inside the transaction', /IS DISTINCT FROM supplier_products\.supplier_stock/.test(w.t) && /EXCLUDED\.supplier_stock IS NOT NULL/.test(w.t)
+    && db.st.sql.filter((s) => /SELECT supplier_stock FROM supplier_products/.test(s)).every((s) => /FOR UPDATE/.test(s)) && db.st.sql.indexOf('BEGIN') < db.st.sql.findIndex((s) => /p46:before/.test(s)) && db.st.sql.at(-1) === 'COMMIT');
   check('…never touches product (our warehouse stock) or the website', !db.st.sql.some((s) => /UPDATE product\b|INSERT INTO product\b/i.test(s)));
   check('…stamps who changed it', w.params.includes('SF'));
 }
