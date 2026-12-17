@@ -81,6 +81,19 @@ test('changing Actual Extraction re-splits live', async () => {
   expect(cells('BN')[4]).toMatch(/150\.00/);
 });
 
+test("the product's current category wins over the one on the line (review m5)", async () => {
+  const saved = PRODUCTS[1].delivery_category;
+  PRODUCTS[1].delivery_category = 'racks-rigs'; // bench re-categorised on Products since the line was saved
+  try {
+    setup();
+    await screen.findByText('Collection #134');
+    // weighted units = 2 + 1.30 + 1.30 = 4.6 → bench now takes 405 × 1.3 / 4.6
+    expect(cells('BN')[4]).toMatch(/114\.46/);
+  } finally {
+    PRODUCTS[1].delivery_category = saved;
+  }
+});
+
 test('without size factors it falls back to the old equal split', async () => {
   setup(null);
   await screen.findByText('Collection #134');

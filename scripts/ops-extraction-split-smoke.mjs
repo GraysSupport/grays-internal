@@ -115,7 +115,13 @@ function fakeClient({ ready = true } = {}) {
       if (/delivery_category_factor|delivery_rate_version|delivery_category FROM product/i.test(t)) {
         if (!ready) { c.aborted = true; throw Object.assign(new Error('relation does not exist'), { code: '42P01' }); }
         if (/p54:split-factors/.test(t)) return { rows: Object.entries({ treadmills: 1, benches: 0.75, 'racks-rigs': 1.3 }).map(([category_key, factor]) => ({ category_key, factor: String(factor) })) };
-        return { rows: params[0].map((s) => ({ sku: s, delivery_category: CATS[String(s).toUpperCase()] ?? null })) };
+        // Behaves like Postgres: `sku = ANY` is exact-case; only `UPPER(sku) = ANY` folds case.
+        // Products are stored as below (one in mixed case) — review I1.
+        const PRODUCTS = { TM: 'treadmills', Bn: 'benches', RK: 'racks-rigs' };
+        const folds = /UPPER\(sku\) = ANY/i.test(t);
+        return { rows: Object.entries(PRODUCTS)
+          .filter(([sku]) => params[0].includes(folds ? sku.toUpperCase() : sku))
+          .map(([sku, delivery_category]) => ({ sku, delivery_category })) };
       }
       if (/FROM collections\b.*FOR UPDATE/i.test(t)) return { rows: [{ ...COLL }] };
       if (/FROM collections c/i.test(t)) return { rows: [{ ...COLL }] };
