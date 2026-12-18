@@ -33,30 +33,38 @@ export default function CollectionWebsitePanel({ collectionId }) {
   const tickable = items.filter(canTick);
   // Rows a press would retry (waiting / failed / handed back by a lookup or the daily job) —
   // counted by the server across every row, not just each line's latest.
-  const retryable = Number(data.retryable) > 0;
+  const retryCount = Number(data.retryable) || 0;
   const reminder = reminderText(data.notOnWebsite);
   const warning = notCompletedWarning(data.status);
 
-  const send = async (all) => {
-    const chosen = all ? tickable : tickable.filter((it) => ticked.has(it.collection_items_id));
+  // mode: 'all' (send all remaining — also retries), 'ticked', or 'retry' (P60: waiting/failed only).
+  // fromLine: pressed on one line's Retry link — it still retries the whole collection (review m1).
+  const send = async (mode, { fromLine = false } = {}) => {
+    const retry = mode === 'retry';
+    const chosen = retry ? [] : mode === 'all' ? tickable : tickable.filter((it) => ticked.has(it.collection_items_id));
     const units = chosen.reduce((s, it) => s + Number(it.remaining || 0), 0);
-    if (!chosen.length && !(all && retryable)) { toast.error('Nothing to send'); return; }
-    const question = chosen.length ? sendConfirmText({ items: chosen.length, units, dryRun: data.dryRun }) : 'Retry the website update for the items that failed?';
+    if (!retry && !chosen.length) { toast.error('Nothing to send'); return; }
+    if (retry && !retryCount) { toast.error('Nothing waiting to retry'); return; }
+    const updates = `${retryCount} waiting or failed website ${retryCount === 1 ? 'update' : 'updates'}`;
+    const question = retry
+      ? `${fromLine ? `This retries all ${updates} on this collection, not just this line.` : `Retry the ${updates} on this collection now?`} Lines not sent yet stay as they are.`
+      : sendConfirmText({ items: chosen.length, units, dryRun: data.dryRun });
     // eslint-disable-next-line no-alert
     if (!window.confirm(`${question}${warning ? `\n\n${warning}` : ''}`)) return;
     setBusy(true);
-    const id = toast.loading('Sending to the website…');
+    const id = toast.loading(retry ? 'Retrying on the website…' : 'Sending to the website…');
     try {
       const r = await fetch(`/api/collections?resource=website-apply&id=${encodeURIComponent(collectionId)}`, {
         method: 'POST',
         headers: identityHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify(all ? { all: true } : { item_ids: chosen.map((it) => it.collection_items_id) }),
+        body: JSON.stringify(retry ? { retry: true } : mode === 'all' ? { all: true } : { item_ids: chosen.map((it) => it.collection_items_id) }),
       });
       const out = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(out?.error || 'Send failed');
       const s = out.summary || {};
       const parts = [s.sent && `${s.sent} updated`, s.drafts && `${s.drafts} draft${s.drafts === 1 ? '' : 's'} created`, s.dryRun && `${s.dryRun} dry run`,
-        s.failed && `${s.failed} failed (press again later)`, s.needsHuman && `${s.needsHuman} need you`, s.waiting && `${s.waiting} still waiting`].filter(Boolean);
+        s.failed && `${s.failed} failed (press again later)`, s.needsHuman && `${s.needsHuman} need you`,
+        s.waiting && `${s.waiting} still waiting — press Retry waiting again (the website was slow)`].filter(Boolean);
       toast.success(parts.length ? `Website: ${parts.join(', ')}` : 'Nothing new to send', { id });
       setTicked(new Set());
     } catch (e) {
@@ -187,6 +195,20 @@ export default function CollectionWebsitePanel({ collectionId }) {
                       <td className="p-2 text-right">{skip ? '—' : it.remaining}</td>
                       <td className={`p-2 ${TONE[it.tone] || TONE.muted}`}>
                         {it.note || (skip ? 'Not synced' : '')}
+                        {it.canRetry && (
+                          <>
+                            {' '}
+                            <button
+                              type="button"
+                              onClick={() => send('retry', { fromLine: true })}
+                              disabled={busy}
+                              aria-label={`Retry ${it.sku}`}
+                              className="font-medium text-[#B50B1D] underline hover:text-[#930917] disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              Retry
+                            </button>
+                          </>
+                        )}
                         {it.adminUrl && (
                           <>
                             {' '}
@@ -201,9 +223,19 @@ export default function CollectionWebsitePanel({ collectionId }) {
             </table>
           </div>
           <div className="flex flex-wrap justify-end gap-2">
+            {retryCount > 0 && (
+              <button
+                type="button"
+                onClick={() => send('retry')}
+                disabled={busy}
+                className="rounded border border-[#B50B1D] bg-white px-4 py-1.5 text-sm font-medium text-[#B50B1D] hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Retry waiting ({retryCount})
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => send(false)}
+              onClick={() => send('ticked')}
               disabled={busy || !ticked.size}
               className="rounded border border-gray-300 bg-white px-4 py-1.5 text-sm text-gray-900 hover:bg-gray-50 disabled:opacity-50"
             >
@@ -211,11 +243,11 @@ export default function CollectionWebsitePanel({ collectionId }) {
             </button>
             <button
               type="button"
-              onClick={() => send(true)}
-              disabled={busy || (!tickable.length && !retryable)}
+              onClick={() => send('all')}
+              disabled={busy || !tickable.length}
               className="rounded bg-[#B50B1D] px-4 py-1.5 text-sm font-medium text-white hover:bg-[#930917] disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {tickable.length || !retryable ? 'Send all remaining' : 'Retry failed'}
+              Send all remaining
             </button>
           </div>
         </div>

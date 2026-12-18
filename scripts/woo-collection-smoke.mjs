@@ -232,6 +232,64 @@ console.log('POST — Apply Stock to Website');
   check('draft request timed out → needs a human (never re-created automatically)', db.st.outbox[0].status === 'needs_human' && /check/i.test(db.st.outbox[0].last_error));
 }
 
+console.log('P60 — Retry waiting (owner, 18 Dec 2026): re-send waiting/failed rows only');
+{
+  // Eltham #124 shape: some lines queued but still waiting (the press ran out of time), others never sent.
+  const db = fakeDb();
+  const woo = site();
+  await applyCollectionToWebsite(db, 30, { itemIds: [2], actorId: 'GS', env: ON, woo: createMockWoo([], { failLookups: true }), now });
+  check('setup: one line failed (waiting for a retry)', db.st.outbox.length === 1 && db.st.outbox[0].status === 'failed');
+  const before = await getCollectionWebsite(db, 30, { env: ON });
+  const bench = before.items.find((x) => x.sku === 'LFT-BN1');
+  check('the waiting/failed line is marked canRetry; unsent lines are not', bench.canRetry === true && before.items.filter((x) => x.sku !== 'LFT-BN1' && x.canRetry).length === 0, JSON.stringify(before.items.map((x) => [x.sku, x.canRetry])));
+  check('retryable counts it', before.retryable === 1);
+  const r = await applyCollectionToWebsite(db, 30, { retryOnly: true, actorId: 'GS', env: ON, woo, now });
+  check('retry queues nothing new (unsent lines stay unsent)', r.ok === true && r.queued === 0 && db.st.outbox.length === 1, JSON.stringify(db.st.outbox.map((o) => o.sku)));
+  check('…and re-sends the waiting line', db.st.outbox[0].status === 'sent' && woo.products.get(102).stock_quantity === 3 && woo.products.get(101).stock_quantity === 0);
+  const after = await getCollectionWebsite(db, 30, { env: ON });
+  check('nothing left to retry afterwards', after.retryable === 0 && after.items.every((x) => !x.canRetry));
+}
+{
+  // A row a lookup handed back to a human is retried by Retry too (same as Send all remaining).
+  const db = fakeDb();
+  db.st.outbox.push({ id: 99, workorder_id: null, collection_id: 30, sku: 'LFT-BN1', qty: 1, kind: 'increase', status: 'needs_human', attempts: 1, result: { action: 'needs_human' }, last_error: 'lookup failed', created_at: new Date(0) });
+  const woo = site();
+  const r = await applyCollectionToWebsite(db, 30, { retryOnly: true, actorId: 'GS', env: ON, woo, now });
+  check('retry re-opens a lookup hand-back and sends it', r.queued === 0 && db.st.outbox[0].status === 'sent', JSON.stringify(db.st.outbox[0]));
+  // …but never a row whose website change may have gone through (timeout) — that stays with a human.
+  const db2 = fakeDb();
+  db2.st.outbox.push({ id: 98, workorder_id: null, collection_id: 30, sku: 'LFT-BN1', qty: 1, kind: 'increase', status: 'needs_human', attempts: 1, result: { action: 'timeout' }, last_error: "The website didn't confirm the change (Website timed out)", created_at: new Date(0) });
+  await applyCollectionToWebsite(db2, 30, { retryOnly: true, actorId: 'GS', env: ON, woo: site(), now });
+  check('a timed-out (maybe sent) row is NOT retried', db2.st.outbox[0].status === 'needs_human');
+  const v = await getCollectionWebsite(db2, 30, { env: ON });
+  check('…and gets no Retry link', v.items.find((x) => x.sku === 'LFT-BN1').canRetry === false);
+}
+
+console.log('P60 — the endpoint accepts { retry: true }');
+{
+  process.env.JWT_SECRET = process.env.JWT_SECRET || 'p60_smoke_secret';
+  const jwt = (await import('jsonwebtoken')).default;
+  const handler = (await import('../lib/handlers/collections.js')).default;
+  const token = `Bearer ${jwt.sign({ id: 'GS', roles: ['superadmin'] }, process.env.JWT_SECRET, { expiresIn: '1h' })}`;
+  const seen = [];
+  const run = async (body) => {
+    const res = { statusCode: 200, body: null, status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; return this; }, setHeader() {}, end() { return this; } };
+    const req = { method: 'POST', query: { resource: 'website-apply', id: '124' }, body, headers: { authorization: token } };
+    await handler(req, res, [], {
+      env: ON,
+      getClient: async () => ({ query: async () => ({ rows: [] }), release() {} }),
+      applyCollectionToWebsite: async (_c, cid, opts) => { seen.push({ cid, ...opts }); return { ok: true, queued: 0, summary: {} }; },
+    });
+    return res;
+  };
+  const r = await run({ retry: true });
+  check('retry → 200 and passed through as retryOnly (no items, not "all")', r.statusCode === 200 && seen[0]?.retryOnly === true && seen[0].all === false && seen[0].itemIds.length === 0, JSON.stringify(seen[0]));
+  const r2 = await run({ retry: true, all: true, item_ids: [5] });
+  check('retry wins over all/item_ids (never queues lines)', r2.statusCode === 200 && seen[1].retryOnly === true && seen[1].all === false && seen[1].itemIds.length === 0);
+  const r3 = await run({});
+  check('empty body still refused', r3.statusCode === 400);
+}
+
 console.log('code review fixes (20 Nov 2026)');
 {
   // I4 — a draft made on one press is FOUND on the next and only gets an increase; never a 2nd draft.
