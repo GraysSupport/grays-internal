@@ -61,7 +61,10 @@ test('each waiting / failed line has its own Retry; needs-you and unsent lines d
   expect(within(row('9831')).getByRole('button', { name: /retry/i })).toBeInTheDocument();
   expect(within(row('TEC-PS01')).queryByRole('button', { name: /retry/i })).toBeNull();
   expect(within(row('2812')).queryByRole('button', { name: /retry/i })).toBeNull();
+  const confirm = jest.spyOn(window, 'confirm').mockReturnValue(true);
   fireEvent.click(within(row('TEC-BN002')).getByRole('button', { name: /retry/i }));
+  // review m1: says plainly it retries the whole collection, not just this line
+  expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/all 2 waiting or failed website updates on this collection, not just this line/i));
   await waitFor(() => expect(posts(calls)).toHaveLength(1));
   expect(JSON.parse(posts(calls)[0].init.body)).toEqual({ retry: true });
 });

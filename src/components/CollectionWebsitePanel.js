@@ -38,15 +38,17 @@ export default function CollectionWebsitePanel({ collectionId }) {
   const warning = notCompletedWarning(data.status);
 
   // mode: 'all' (send all remaining — also retries), 'ticked', or 'retry' (P60: waiting/failed only).
-  const send = async (mode) => {
+  // fromLine: pressed on one line's Retry link — it still retries the whole collection (review m1).
+  const send = async (mode, { fromLine = false } = {}) => {
     const retry = mode === 'retry';
     const chosen = retry ? [] : mode === 'all' ? tickable : tickable.filter((it) => ticked.has(it.collection_items_id));
     const units = chosen.reduce((s, it) => s + Number(it.remaining || 0), 0);
-    if (!retry && !chosen.length && !(mode === 'all' && retryCount)) { toast.error('Nothing to send'); return; }
+    if (!retry && !chosen.length) { toast.error('Nothing to send'); return; }
     if (retry && !retryCount) { toast.error('Nothing waiting to retry'); return; }
+    const updates = `${retryCount} waiting or failed website ${retryCount === 1 ? 'update' : 'updates'}`;
     const question = retry
-      ? `Retry the website update for ${retryCount} waiting or failed ${retryCount === 1 ? 'line' : 'lines'} now? Lines not sent yet stay as they are.`
-      : chosen.length ? sendConfirmText({ items: chosen.length, units, dryRun: data.dryRun }) : 'Retry the website update for the items that are waiting or failed?';
+      ? `${fromLine ? `This retries all ${updates} on this collection, not just this line.` : `Retry the ${updates} on this collection now?`} Lines not sent yet stay as they are.`
+      : sendConfirmText({ items: chosen.length, units, dryRun: data.dryRun });
     // eslint-disable-next-line no-alert
     if (!window.confirm(`${question}${warning ? `\n\n${warning}` : ''}`)) return;
     setBusy(true);
@@ -61,7 +63,8 @@ export default function CollectionWebsitePanel({ collectionId }) {
       if (!r.ok) throw new Error(out?.error || 'Send failed');
       const s = out.summary || {};
       const parts = [s.sent && `${s.sent} updated`, s.drafts && `${s.drafts} draft${s.drafts === 1 ? '' : 's'} created`, s.dryRun && `${s.dryRun} dry run`,
-        s.failed && `${s.failed} failed (press again later)`, s.needsHuman && `${s.needsHuman} need you`, s.waiting && `${s.waiting} still waiting`].filter(Boolean);
+        s.failed && `${s.failed} failed (press again later)`, s.needsHuman && `${s.needsHuman} need you`,
+        s.waiting && `${s.waiting} still waiting — press Retry waiting again (the website was slow)`].filter(Boolean);
       toast.success(parts.length ? `Website: ${parts.join(', ')}` : 'Nothing new to send', { id });
       setTicked(new Set());
     } catch (e) {
@@ -197,7 +200,7 @@ export default function CollectionWebsitePanel({ collectionId }) {
                             {' '}
                             <button
                               type="button"
-                              onClick={() => send('retry')}
+                              onClick={() => send('retry', { fromLine: true })}
                               disabled={busy}
                               aria-label={`Retry ${it.sku}`}
                               className="font-medium text-[#B50B1D] underline hover:text-[#930917] disabled:cursor-not-allowed disabled:opacity-50"
