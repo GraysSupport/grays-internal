@@ -72,7 +72,7 @@ export default function LandingPage() {
           ))}
           <button
             type="submit"
-            className="w-full bg-blue-500 text-white py-2 rounded hover:bg-blue-600"
+            className="w-full bg-[#B50B1D] text-white py-2 rounded hover:bg-[#8f0917]"
           >
             Login
           </button>

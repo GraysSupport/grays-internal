@@ -5,6 +5,8 @@ import toast from 'react-hot-toast';
 import DeliveryTabs from '../../components/DeliveryTabs';
 import { carrierColor } from '../../utils/carrierColors';
 import DeliveryBoardNotes from '../../components/DeliveryBoardNotes';
+import ToBeBookedPopup from '../../components/ToBeBookedPopup'; // P43
+import { DeliveryPlaceDialog, placeLabel } from '../../components/DeliveryPlaceEditor'; // P48
 import { DispatchEvidenceButton } from '../../components/DispatchEvidencePanel';
 import { authHeaders, getRoles, hasAnyRole } from '../../utils/auth';
 import { currentUserIsWorkshop, identityHeaders } from '../../utils/workshopAccess';
@@ -415,8 +417,10 @@ function ToBeBookedDeliveriesPage() {
         );
       });
       resolveToast(toastId, true, 'Saved');
+      return true; // P48: the place dialog closes only on a real save
     } catch (e) {
       resolveToast(toastId, false, e.message || 'Save failed');
+      return false;
     } finally {
       setSavingIds((prev) => {
         const copy = new Set(prev);
@@ -425,6 +429,9 @@ function ToBeBookedDeliveriesPage() {
       });
     }
   }, [currentUserId]);
+
+  // P48: correct a delivery's suburb / state / postcode (picked from the postcode list; free text allowed).
+  const [placeEdit, setPlaceEdit] = useState(null);
 
   // F8b: resolve the booking-text decision. `action` is 'send' or 'skip'; both are
   // recorded, and the panel only closes once the server has answered — so a failed send
@@ -870,7 +877,20 @@ function ToBeBookedDeliveriesPage() {
                       {row.workorder_id && !readOnly && <div><DispatchEvidenceButton workorderId={row.workorder_id} invoiceId={row.invoice_id} /></div>}
                     </td>
                     <td className="px-3 py-2 text-sm truncate">{row.customer_name || '—'}</td>
-                    <td className="px-3 py-2 text-sm">{row.delivery_suburb || '—'}</td>
+                    <td className="px-3 py-2 text-sm">
+                      {/* P48: postcode next to the suburb; staff can correct the place here. */}
+                      <span>{row.delivery_suburb || '—'}</span>
+                      {row.postcode ? <span className="ml-1 font-mono text-gray-600">{row.postcode}</span> : null}
+                      {!readOnly && (
+                        <div>
+                          <button type="button" className="text-xs text-[#B50B1D] underline hover:text-[#8f0917]"
+                            aria-label={`Correct the delivery place for ${row.invoice_id || 'this delivery'}`}
+                            onClick={(e) => { e.stopPropagation(); setPlaceEdit(row); }}>
+                            Edit place
+                          </button>
+                        </div>
+                      )}
+                    </td>
                     <td className="px-3 py-2 text-sm whitespace-pre-wrap break-words leading-6">
                       {row.items_text || '—'}
                     </td>
@@ -978,6 +998,9 @@ function ToBeBookedDeliveriesPage() {
 
       <DeliveryTabs />
 
+      {/* P43: one-time "Recently completed — to be booked" popup (superadmin + logistics; per user). */}
+      <ToBeBookedPopup suppressed={!!bookingSms} onOpen={(d) => navigate(`/delivery_operations/workorder/${d.workorder_id}`)} />
+
       {/* F8b: nothing is texted to a customer until this is answered. */}
       <BookingSmsPanel
         sms={bookingSms}
@@ -986,6 +1009,24 @@ function ToBeBookedDeliveriesPage() {
         onSkip={() => resolveBookingSms('skip')}
         onDismiss={() => setBookingSms(null)}
       />
+
+      {/* P48: correct the delivery place (suburb / state / postcode). */}
+      {placeEdit && (
+        <DeliveryPlaceDialog
+          title={`Delivery place — ${placeEdit.invoice_id || 'delivery'} (now ${placeLabel(placeEdit.delivery_suburb, placeEdit.postcode)})`}
+          initial={{ suburb: placeEdit.delivery_suburb || '', state: placeEdit.delivery_state || '', postcode: placeEdit.postcode || null }}
+          showPostcode={'postcode' in placeEdit}
+          onClose={() => setPlaceEdit(null)}
+          onSave={async (place) => {
+            const ok = await saveDelivery(placeEdit.delivery_id, {
+              delivery_suburb: place.suburb,
+              delivery_state: place.state,
+              ...('postcode' in placeEdit ? { postcode: place.postcode || null } : {}),
+            });
+            if (ok) setPlaceEdit(null);
+          }}
+        />
+      )}
     </div>
   );
 }

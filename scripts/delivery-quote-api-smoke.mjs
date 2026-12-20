@@ -39,6 +39,7 @@ const PRODUCTS = [
   { sku: 'LIF-95T', name: '95T Treadmill', delivery_category: 'treadmills' },
   { sku: 'LIF-95C', name: '95C Upright Bike', delivery_category: 'upright-recumbent-ube' },
   { sku: 'MYSTERY', name: 'Mystery Widget', delivery_category: null },
+  { sku: 'GUESS', name: 'Flat Bench', delivery_category: null }, // P42b: priced from its name
 ];
 
 function makeDb({ missing = false, noActive = false } = {}) {
@@ -122,6 +123,13 @@ console.log('\nquote');
   check('"other item" by category: DAP + 2 benches → $579', other.res.body.quote.total === 579, JSON.stringify(other.res.body.quote));
   const unc = await call('POST', SALES, { query: { resource: 'quote' }, body: { postcode: '3025', items: [{ sku: 'MYSTERY', qty: 1 }] } });
   check('product with no category → priced as a treadmill + uncategorised flag', unc.res.body.quote.total === 309 && unc.res.body.quote.flags.includes('uncategorised'));
+  const gs = await call('POST', SALES, { query: { resource: 'quote' }, body: { postcode: '3025', items: [{ sku: 'GUESS', qty: 1 }] } });
+  const gq = gs.res.body.quote;
+  check('P42b: blank category but a name rule matches (Flat Bench) → priced as Benches ×0.70 → $219', gq.total === 219 && gq.lines[0].category === 'benches' && gq.lines[0].category_label === 'Benches', JSON.stringify(gq));
+  check('…flagged guessed_category (not uncategorised), line marked guessed, staff note says check it', gq.flags.includes('guessed_category') && !gq.flags.includes('uncategorised') && gq.lines[0].guessed === true && /worked out from its name/.test(gq.message));
+  check('…the customer copy text never carries the staff note', !/worked out/.test(gs.res.body.text));
+  const set = await call('POST', SALES, { query: { resource: 'quote' }, body: { postcode: '3025', items: [{ sku: 'LIF-95T', qty: 1 }] } });
+  check('…a category staff set is never flagged as guessed', !set.res.body.quote.flags.includes('guessed_category') && !set.res.body.quote.lines[0].guessed);
   const get = await call('GET', SALES, { query: { resource: 'quote', postcode: '2000', items: JSON.stringify([{ sku: 'LIF-95T', qty: 1 }]), installation: '1' } });
   check('GET form works too; Sydney + installation → $799 + note', get.res.body.quote.total === 799 && /Installation: logistics to quote/.test(get.res.body.quote.message));
   const nt = await call('POST', SALES, { query: { resource: 'quote' }, body: { postcode: '0810', items: [{ sku: 'LIF-95T' }] } });

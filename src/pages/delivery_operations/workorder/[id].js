@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import toast from 'react-hot-toast';
 import CreateCustomerModal from '../../../components/CreateCustomerModal';
+import DeliveryPlaceEditor, { placeChanged } from '../../../components/DeliveryPlaceEditor'; // P48
 import ScanResultModal from '../../../components/ScanResultModal';
 import { WorkorderEvidence } from '../../../components/DispatchEvidencePanel';
 import { BeforePhotosButton } from '../../../components/BeforePhotos';
@@ -11,6 +12,8 @@ import { currentUserIsWorkshop, identityHeaders, WORKSHOP_ITEM_STATUSES } from '
 import { activityLine } from '../../../utils/activityLine'; // G25
 import WebsiteStockPanel from '../../../components/WebsiteStockPanel'; // G25 increment 2
 import { shouldMarkEcomAutoSeen, markEcomAutoSeen } from '../../../utils/ecomAutoTicked'; // GS one-time popup
+import { conditionForEditRowPick, EDIT_ROW_DEFAULT_CONDITION } from '../../../utils/productCondition'; // P39
+import { canShowToBeBookedPopup, markToBeBookedSeen } from '../../../utils/toBeBookedPopup'; // P43
 
 /**
  * G3: per-unit lot slots for a workorder item.
@@ -320,6 +323,9 @@ export default function WorkorderDetailPage() {
   const [freeDelivery, setFreeDelivery] = useState(false);            // G2
   const [cashToRemovalist, setCashToRemovalist] = useState(false);    // G2
   const [installationCost, setInstallationCost] = useState('');       // G2
+  // P48: the delivery place, correctable after creation (sent only when it changed).
+  const [place, setPlace] = useState({ suburb: '', state: '', postcode: null });
+  const [loadedPlace, setLoadedPlace] = useState(null);
   const [outstandingBalance, setOutstandingBalance] = useState('');
 
   const [activity, setActivity] = useState([]);
@@ -384,6 +390,14 @@ export default function WorkorderDetailPage() {
     // A failed call (offline / expired login) is allowed to try again on the next load of this page.
     markEcomAutoSeen(sentFor).then((ok) => { if (!ok && ecomAutoSeenSent.current === sentFor) ecomAutoSeenSent.current = null; });
   }, [wo, isGS]);
+  // P43: opening a completed workorder clears its "to be booked" popup entry for THIS user
+  // (superadmin / logistics only; the server re-checks roles from the login token).
+  const tbbSeenSent = useRef(null);
+  useEffect(() => {
+    if (!wo || wo.status !== 'Completed' || !canShowToBeBookedPopup() || tbbSeenSent.current === wo.workorder_id) return;
+    tbbSeenSent.current = wo.workorder_id; // once per workorder per visit (best-effort, no retry loop)
+    markToBeBookedSeen({ workorderId: wo.workorder_id });
+  }, [wo]);
   // G17 (Nick, 19 Oct 2026): technicians, the workshop role and the WK kiosk see the job, not the
   // money, and may only change item status (never Canceled) and serials. The server enforces the
   // same rules (lib/workshopAccess.js); this decides what to show.
@@ -593,6 +607,11 @@ export default function WorkorderDetailPage() {
         setFreeDelivery(!!data.free_delivery);
         setCashToRemovalist(!!data.cash_to_removalist);
         setInstallationCost(data.installation_cost ?? '');
+        {
+          const pl = { suburb: data.delivery_suburb || '', state: data.delivery_state || '', postcode: data.delivery_postcode || null };
+          setPlace(pl);
+          setLoadedPlace(pl);
+        }
         setOutstandingBalance(data.outstanding_balance ?? '');
         setActivity(data.activity || []);
         setImportant(!!data.important_flag);
@@ -630,7 +649,8 @@ export default function WorkorderDetailPage() {
         tempId: crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()),
         product_id: '',
         quantity: 1,
-        condition: 'New',
+        condition: EDIT_ROW_DEFAULT_CONDITION,
+        condition_prefilled: false, // P39: screen-only — true while the condition came from the product
         technician_id: '',
         is_custom: false,
         custom_description: '',
@@ -729,6 +749,12 @@ export default function WorkorderDetailPage() {
         free_delivery: !!freeDelivery,
         cash_to_removalist: !!cashToRemovalist,
         installation_cost: installationCost === '' ? null : Number(installationCost),
+        // P48: only a changed place is sent (an ordinary save never touches it).
+        ...(loadedPlace && placeChanged(loadedPlace, place) ? {
+          delivery_suburb: place.suburb,
+          delivery_state: place.state,
+          ...('delivery_postcode' in (wo || {}) ? { delivery_postcode: place.postcode || null } : {}),
+        } : {}),
         outstanding_balance:
           outstandingBalance === ''
             ? wo.outstanding_balance
@@ -791,6 +817,12 @@ export default function WorkorderDetailPage() {
       setActivity(data.activity || []);
       setImportant(!!data.important_flag);
       setWoStatus(data.status || woStatus);
+      // P48: the saved place becomes the new baseline (so it isn't re-sent on the next save).
+      if (data && Object.prototype.hasOwnProperty.call(data, 'delivery_suburb')) {
+        const pl = { suburb: data.delivery_suburb || '', state: data.delivery_state || '', postcode: data.delivery_postcode || null };
+        setPlace(pl);
+        setLoadedPlace(pl);
+      }
 
       // Clear queued adds
       setPendingNewItems([]);
@@ -1170,10 +1202,22 @@ export default function WorkorderDetailPage() {
                             if (sku === 'OTHER') {
                               setPendingField(row.tempId, 'product_id', 'OTHER');
                               setPendingField(row.tempId, 'is_custom', true);
-                              if (!row.condition) setPendingField(row.tempId, 'condition', 'NA');
+                              // P39 review: a code pre-filled from the previous product doesn't belong
+                              // to a custom item — reset it to NA; a hand-chosen one is kept.
+                              if (!row.condition || row.condition_prefilled) {
+                                setPendingField(row.tempId, 'condition', 'NA');
+                                setPendingField(row.tempId, 'condition_prefilled', false);
+                              }
                             } else {
                               setPendingField(row.tempId, 'product_id', sku);
                               setPendingField(row.tempId, 'is_custom', false);
+                              // P39: pre-fill the condition from the product (still editable), same
+                              // rule as Create Workorder. Clearing the pick (sku '') leaves it alone.
+                              if (sku) {
+                                const picked = conditionForEditRowPick(products.find((p) => p.sku === sku), row);
+                                setPendingField(row.tempId, 'condition', picked.condition);
+                                setPendingField(row.tempId, 'condition_prefilled', picked.prefilled);
+                              }
                             }
                           }}
                         />
@@ -1220,7 +1264,10 @@ export default function WorkorderDetailPage() {
                         <select
                           className="border rounded px-2 py-1 w-full"
                           value={row.condition}
-                          onChange={(e) => setPendingField(row.tempId, 'condition', e.target.value)}
+                          onChange={(e) => {
+                            setPendingField(row.tempId, 'condition', e.target.value);
+                            setPendingField(row.tempId, 'condition_prefilled', false); // P39: chosen by hand — keep it
+                          }}
                         >
                           <option>New</option>
                           <option>Reco</option>
@@ -1328,6 +1375,10 @@ export default function WorkorderDetailPage() {
 
             {!isWorkshop && (
               <>
+                {/* P48: see and correct the delivery place (suburb / state / postcode). */}
+                <div className="mt-4">
+                  <DeliveryPlaceEditor value={place} onChange={setPlace} idPrefix="wo-place" showPostcode={'delivery_postcode' in (wo || {})} />
+                </div>
                 <div className="mt-4">
                   <div className="text-sm text-gray-600 mb-1">Delivery Charged ($)</div>
                   <input

@@ -18,6 +18,8 @@ import lotsHandler from '../lib/handlers/lots.js';
 import evidenceHandler from '../lib/handlers/evidence.js';
 import { handleDirector } from '../lib/director.js';
 import { handleFreeWeights } from '../lib/freeWeights.js';
+import { readCustomerPlace, customerPlaceReady, placeMismatch } from '../lib/customerPlace.js'; // P11
+import { handleBrandNew } from '../lib/brandNew.js'; // P35
 import { handleProducts } from '../lib/products.js'; // SEC1
 import { handleAccessLog } from '../lib/accessLog.js'; // SEC1
 import { buildJourney } from '../lib/customerJourney.js';
@@ -25,6 +27,7 @@ import { handleWebsiteStockCron } from '../lib/wooStockRetry.js';
 import { handleWebsiteStock, handleWebsiteStockDrift } from '../lib/websiteStockView.js';
 import { handleDeliveryQuote } from '../lib/handlers/deliveryQuote.js'; // P37b
 import { handleSmsApi } from '../lib/smsPilot.js'; // S1/S2 texting pilot
+import { handleSystem } from '../lib/systemInfo.js'; // P51
 import { refuseWorkshop } from '../lib/workshopAccess.js';
 import { isPodiumEnabled, podiumDisabled } from '../lib/featureFlags.js';
 import { apiLoginGate, signLoginToken, refreshLogin } from '../lib/apiLogin.js';
@@ -145,6 +148,9 @@ export default async function handler(req, res) {
       // G21 Brand New Free Weights stock. Query-form routes (?resource=), token-gated.
       case 'free-weights':
         return handleFreeWeightsRoute(req, res);
+      // P35: Brand New tab — supplier stock kept separate from warehouse stock. One segment.
+      case 'brand-new':
+        return handleBrandNew(req, res, { getClient: getClientWithTimezone });
       // G22 Director's View — superadmin only, read-only. Query-form routes (?resource=).
       case 'director':
         return handleDirectorRoute(req, res);
@@ -169,6 +175,9 @@ export default async function handler(req, res) {
       // routes (?resource=). Inbound webhooks arrive at the standalone api/sms-webhook.js.
       case 'sms':
         return handleSmsApi(req, res, { getClient: getClientWithTimezone });
+      // P51: superadmin "Database version · code expects" line on Settings. Read-only, one segment.
+      case 'system':
+        return handleSystem(req, res, { getClient: getClientWithTimezone });
 
       default:
         return res.status(404).json({ error: 'Not found' });
@@ -191,6 +200,19 @@ async function handleCustomers(req, res, rest = []) {
     if (await refuseWorkshop(req, res, gateClient, 'Customer details are not available to workshop logins')) return;
   } finally {
     gateClient.release();
+  }
+
+  // P47 (owner approved 16 Dec 2026): may the "+ Add Customer" popup show state + postcode yet?
+  // Read-only, one segment (GET /api/customers?resource=place-ready → { ready }); true once
+  // database update 0027 is in. Same login + workshop gate as every other customer call.
+  if (String(req.query?.resource || '') === 'place-ready') {
+    if (req.method !== 'GET') return methodNotAllowed(res, ['GET']);
+    const pc = await getClientWithTimezone();
+    try {
+      return res.status(200).json({ ready: await customerPlaceReady(pc) });
+    } finally {
+      pc.release();
+    }
   }
 
   // F6 — Customer-360 unified journey. Reachable as BOTH the REST path
@@ -226,16 +248,39 @@ async function handleCustomers(req, res, rest = []) {
       return res.status(200).json(r.rows);
     }
 
+    // P11: optional state + postcode (validated; only written once migration 0027 exists).
+    let place = { sent: false };
+    if (method === 'POST' || method === 'PUT') {
+      try { place = readCustomerPlace(body); }
+      catch (e) { return res.status(400).json({ error: e.message }); }
+      if (place.sent) {
+        const ready = await customerPlaceReady(client);
+        if (!ready) {
+          if (place.state || place.postcode) return res.status(409).json({ error: 'Customer state and postcode need database update 0027, which has not been applied yet' });
+          place = { sent: false };
+        } else {
+          const mismatch = await placeMismatch(client, place);
+          if (mismatch) return res.status(400).json({ error: mismatch });
+        }
+      }
+    }
+
     if (method === 'POST') {
       const { name, email, phone, address, notes, customer_type } = body;
       if (!name || !email) return res.status(400).json({ error: 'Name and email are required' });
       // Individual/Business (G1). Required on create — default Individual for the common case.
       const type = customer_type === 'Business' ? 'Business' : 'Individual';
-      const r = await client.query(
-        `INSERT INTO customers (name, email, phone, address, notes, customer_type)
-         VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
-        [name, email, phone || null, address || '', notes || null, type]
-      );
+      const r = place.sent
+        ? await client.query(
+          `INSERT INTO customers (name, email, phone, address, notes, customer_type, state, postcode)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+          [name, email, phone || null, address || '', notes || null, type, place.state, place.postcode]
+        )
+        : await client.query(
+          `INSERT INTO customers (name, email, phone, address, notes, customer_type)
+           VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+          [name, email, phone || null, address || '', notes || null, type]
+        );
       return res.status(201).json(r.rows[0]);
     }
 
@@ -247,9 +292,9 @@ async function handleCustomers(req, res, rest = []) {
       const r = await client.query(
         `UPDATE customers
            SET name=$1, email=$2, phone=$3, address=$4, notes=$5,
-               customer_type=COALESCE($6, customer_type)
+               customer_type=COALESCE($6, customer_type)${place.sent ? ', state=$8, postcode=$9' : ''}
          WHERE id=$7 RETURNING *`,
-        [name, email, phone || null, address || '', notes || null, type, id]
+        [name, email, phone || null, address || '', notes || null, type, id, ...(place.sent ? [place.state, place.postcode] : [])]
       );
       if (!r.rowCount) return res.status(404).json({ error: 'Customer not found' });
       return res.status(200).json(r.rows[0]);

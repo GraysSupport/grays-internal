@@ -34,6 +34,57 @@ export function suburbOptions(matches, query, limit = 30) {
   return out;
 }
 
+/**
+ * P41: the postcode saved with a delivery — a full 4-digit postcode, else null (never a half-typed one).
+ * The form passes it only while the suburb + state + postcode are still exactly as picked from the list
+ * (review I1/I2: any hand edit after a pick drops it, so a postcode never disagrees with the suburb).
+ */
+export const postcodeForSave = (postcode) => (/^\d{4}$/.test(String(postcode ?? '').trim()) ? String(postcode).trim() : null);
+
+/**
+ * P41: the warning under Delivery Suburb when a typed suburb is not in the postcode list (free text is
+ * still allowed — this only asks staff to check the spelling). No warning once a place is picked, while
+ * the search for exactly this text is still running, or when the list can't be reached.
+ * @param {{ suburb: string, picked: boolean, search: { status: string, query: string }, options: { suburb: string }[] }} p
+ */
+export function placeListNote({ suburb, picked, search, options }) {
+  const typed = String(suburb || '').trim().toLowerCase();
+  if (picked || !typed) return null;
+  if (search?.status !== 'ready' || String(search.query || '').trim().toLowerCase() !== typed) return null;
+  // Review M3: an exact name typed by hand is fine, but only a picked place saves its postcode.
+  if ((options || []).some((o) => String(o.suburb || '').toLowerCase() === typed)) return 'Pick it from the list to save its postcode with the delivery.';
+  return 'Not in the postcode list — check the spelling or pick a suburb from the list. You can still save it as typed.';
+}
+
+// P11 (owner approved 14 Dec 2026): the customer's own state + postcode (migration 0027). Shared by Edit
+// Customer and, since P47 (16 Dec 2026), the "+ Add Customer" popup.
+export const CUSTOMER_STATES = ['VIC', 'NSW', 'ACT', 'TAS', 'QLD', 'WA', 'SA', 'NT'];
+/** One option per postcode + state from the postcode list (localities shown as a hint). */
+export function postcodeOptions(matches = [], limit = 12) {
+  const seen = new Set();
+  const out = [];
+  for (const m of matches) {
+    const key = `${m.postcode}-${m.state}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const places = String(m.localities || '').split(',').map((x) => x.trim()).filter(Boolean);
+    out.push({ key, postcode: m.postcode, state: m.state, hint: places.slice(0, 3).join(', ') + (places.length > 3 ? ' …' : '') });
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+/** The postcode box takes digits only, 4 at most. */
+export const postcodeInput = (value) => String(value ?? '').replace(/\D/g, '').slice(0, 4);
+/**
+ * Review m (P11): a full postcode typed without picking — if the list has it under exactly ONE state,
+ * that state; otherwise null (leave the state as it is).
+ */
+export function onlyStateFor(postcode, search) {
+  if (!/^\d{4}$/.test(String(postcode || '')) || search?.status !== 'ready' || search.query !== postcode) return null;
+  const states = [...new Set((search.matches || []).filter((m) => m.postcode === postcode).map((m) => m.state))];
+  return states.length === 1 ? states[0] : null;
+}
+
 /** Debounced lookup. status: idle | loading | ready | unavailable */
 export default function usePlaceSearch(query, { delay = 250 } = {}) {
   const [state, setState] = useState({ matches: [], status: 'idle', query: '' });

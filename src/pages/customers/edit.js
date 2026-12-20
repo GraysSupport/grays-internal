@@ -1,15 +1,32 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import BackButton from '../../components/backbutton';
 import HomeButton from '../../components/homebutton';
 import { parseMaybeJson } from '../../utils/http';
 import { blockWorkshop } from '../../components/WorkshopBlocked';
+import usePlaceSearch, { useListKeyboard, CUSTOMER_STATES, postcodeOptions, postcodeInput, onlyStateFor } from '../../hooks/usePlaceSearch'; // P11 (shared with the Add Customer popup since P47)
+
+// P11 (owner approved 14 Dec 2026): the customer's own state + postcode (migration 0027).
+export { postcodeOptions };
 
 function EditCustomerPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const [form, setForm] = useState(null);
+  const [pcOpen, setPcOpen] = useState(false);
+  const pcSearch = usePlaceSearch(/^\d{3,4}$/.test(String(form?.postcode || '')) ? form.postcode : '');
+  const pcOptions = useMemo(() => postcodeOptions(pcSearch.matches), [pcSearch]);
+  const pickPostcode = (o) => { setForm((f) => ({ ...f, postcode: o.postcode, state: o.state })); setPcOpen(false); };
+  // Review m: a full postcode typed without picking — if the list has it under exactly ONE state, fill that state.
+  // P47 review m2: runs only when the postcode or its search changes, so a state chosen by hand afterwards sticks.
+  useEffect(() => {
+    const only = onlyStateFor(form?.postcode, pcSearch);
+    if (only) setForm((f) => (f.state === only ? f : { ...f, state: only }));
+  }, [pcSearch, form?.postcode]);
+  const pcKeys = useListKeyboard(pcOpen ? pcOptions.length : 0, (i) => pickPostcode(pcOptions[i]), () => setPcOpen(false));
+  // The fields appear once the record carries them (database update 0027 applied).
+  const hasPlace = Boolean(form) && Object.prototype.hasOwnProperty.call(form, 'state');
 
   useEffect(() => {
     const stored = localStorage.getItem('user');
@@ -26,7 +43,7 @@ function EditCustomerPage() {
           const msg = data?.error || data?.raw || `HTTP ${res.status} fetching customer`;
           throw new Error(msg);
         }
-        setForm(data);
+        setForm(data && Object.prototype.hasOwnProperty.call(data, 'state') ? { ...data, state: data.state ?? '', postcode: data.postcode ?? '' } : data);
       } catch (err) {
         toast.error(err.message);
         navigate('/customers');
@@ -87,6 +104,50 @@ function EditCustomerPage() {
               onChange={(e) => setForm({ ...form, [field]: e.target.value })}
             />
           ))}
+          {hasPlace && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="relative">
+                <label htmlFor="customer-postcode" className="block text-sm font-medium text-gray-700">Postcode</label>
+                <input
+                  id="customer-postcode"
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={4}
+                  role="combobox"
+                  aria-expanded={pcOpen && pcOptions.length > 0}
+                  aria-controls={pcOpen && pcOptions.length > 0 ? 'customer-postcode-options' : undefined}
+                  aria-autocomplete="list"
+                  aria-activedescendant={pcOpen && pcKeys.active >= 0 ? `customer-postcode-opt-${pcKeys.active}` : undefined}
+                  onKeyDown={pcKeys.onKeyDown}
+                  autoComplete="off"
+                  className="border p-2 rounded w-full mt-1"
+                  value={form.postcode ?? ''}
+                  onFocus={() => setPcOpen(true)}
+                  onBlur={() => setTimeout(() => setPcOpen(false), 150)}
+                  onChange={(e) => { setForm({ ...form, postcode: postcodeInput(e.target.value) }); setPcOpen(true); }}
+                />
+                {pcOpen && pcOptions.length > 0 && (
+                  <ul id="customer-postcode-options" role="listbox" aria-label="Postcodes" className="dropdown-portal absolute z-10 mt-1 max-h-48 w-full overflow-y-auto rounded border bg-white shadow">
+                    {pcOptions.map((o, i) => (
+                      <li key={o.key} id={`customer-postcode-opt-${i}`} role="option" aria-selected={i === pcKeys.active}
+                        className={`cursor-pointer px-2 py-1 text-sm hover:bg-gray-100 ${i === pcKeys.active ? 'bg-gray-100' : ''}`}
+                        onMouseDown={() => pickPostcode(o)}>
+                        {o.postcode} {o.state}{o.hint ? <span className="text-gray-700"> — {o.hint}</span> : null}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+              <div>
+                <label htmlFor="customer-state" className="block text-sm font-medium text-gray-700">State</label>
+                <select id="customer-state" className="border p-2 rounded w-full mt-1" value={form.state ?? ''}
+                  onChange={(e) => setForm({ ...form, state: e.target.value })}>
+                  <option value="">Not set</option>
+                  {CUSTOMER_STATES.map((s) => <option key={s} value={s}>{s}</option>)}
+                </select>
+              </div>
+            </div>
+          )}
           <label className="block text-sm font-medium text-gray-700">
             Customer type
             <select
@@ -100,7 +161,7 @@ function EditCustomerPage() {
           </label>
           <button
             type="submit"
-            className="w-full bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600"
+            className="w-full bg-[#B50B1D] text-white px-4 py-2 rounded hover:bg-[#8f0917]"
           >
             Save Changes
           </button>
