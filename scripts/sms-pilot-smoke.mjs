@@ -156,6 +156,9 @@ function fakeDb() {
       if (s.startsWith('SELECT id, direction, body, status')) return { rows: db.msgs.filter((m) => m.conversation_id === params[0]) };
       if (s.startsWith('UPDATE sms_conversations SET unread_count = 0')) { const c = db.convos.find((x) => x.id === params[0]); if (c) c.unread_count = 0; return { rows: [] }; }
       if (s.startsWith('SELECT c.id, c.phone')) return { rows: db.convos };
+      // S3 (0028) is not applied in this fake: savepoints are fine, S3 queries fail like Postgres would.
+      if (/^(SAVEPOINT|RELEASE SAVEPOINT|ROLLBACK TO SAVEPOINT)/.test(s)) { (db.savepoints ||= []).push(s); return { rows: [] }; }
+      if (/status = 'closed'|sms_conversation_events|assigned_to|^SELECT c\.\*/.test(s)) { const e = new Error('column does not exist'); e.code = '42703'; throw e; }
       throw new Error(`unexpected SQL: ${s.slice(0, 90)}`);
     },
   };
