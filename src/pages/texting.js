@@ -95,6 +95,10 @@ export default function TextingPage() {
   useEffect(() => { selectedRef.current = selected; }, [selected]);
   const viewRef = useRef('open');
   useEffect(() => { viewRef.current = view; }, [view]);
+  // Bumped by every inbox action: a poll that started before the action can't paint stale state after it.
+  const genRef = useRef(0);
+  const customerQueryRef = useRef('');
+  useEffect(() => { customerQueryRef.current = customerQuery; }, [customerQuery]);
 
   const loadStatus = useCallback(async () => {
     const r = await api('/api/sms?resource=status', navigate);
@@ -105,9 +109,10 @@ export default function TextingPage() {
 
   const loadConversations = useCallback(async () => {
     const v = viewRef.current;
+    const gen = genRef.current;
     const r = await api(`/api/sms?resource=conversations&view=${encodeURIComponent(v)}`, navigate);
-    // Drop a late reply for a tab that is no longer showing.
-    if (!r?.ok || viewRef.current !== v) return;
+    // Drop a late reply for a tab that is no longer showing, or one overtaken by an action.
+    if (!r?.ok || viewRef.current !== v || genRef.current !== gen) return;
     setConversations(r.data.conversations || []);
     setCounts(r.data.counts || null);
     setInboxReady(r.data.inboxReady === true);
@@ -115,7 +120,9 @@ export default function TextingPage() {
 
   const loadThread = useCallback(async (id) => {
     if (!id || id === 'new') return;
+    const gen = genRef.current;
     const r = await api(`/api/sms?resource=messages&conversation=${encodeURIComponent(id)}`, navigate);
+    if (genRef.current !== gen) return;
     // Drop a late reply for a conversation that is no longer open (a poll racing a click).
     if (r?.ok && String(selectedRef.current) === String(id)) {
       setThread({ conversation: r.data.conversation, messages: r.data.messages || [], events: r.data.events || [] });
@@ -195,6 +202,7 @@ export default function TextingPage() {
     setError(null);
     setLinking(false);
     setCustomerQuery('');
+    setCustomerMatches({ by: 'phone', matches: [] });
   };
 
   /** POST an inbox action, then refresh the thread (for its activity line) and the list. */
@@ -202,11 +210,14 @@ export default function TextingPage() {
     if (acting || !current) return false;
     setActing(true);
     setError(null);
+    genRef.current += 1;
     const r = await api(`/api/sms?resource=${resource}`, navigate, { method: 'POST', body: JSON.stringify({ conversation_id: current.id, ...extra }) });
+    genRef.current += 1;
     setActing(false);
     if (!r) return false;
-    if (!r.ok) { setError(r.data.error || 'That did not work'); return false; }
-    if (r.data.conversation && String(selectedRef.current) === String(current.id)) {
+    const stillHere = String(selectedRef.current) === String(current.id);
+    if (!r.ok) { if (stillHere) setError(r.data.error || 'That did not work'); return false; }
+    if (r.data.conversation && stillHere) {
       setThread((t) => ({ ...t, conversation: r.data.conversation }));
     }
     loadThread(current.id);
@@ -217,7 +228,10 @@ export default function TextingPage() {
   const findCustomers = useCallback(async (id, q) => {
     const qs = q && q.trim() ? `&q=${encodeURIComponent(q.trim())}` : '';
     const r = await api(`/api/sms?resource=customer-search&conversation=${encodeURIComponent(id)}${qs}`, navigate);
-    if (r?.ok && String(selectedRef.current) === String(id)) setCustomerMatches({ by: r.data.by, matches: r.data.matches || [] });
+    // Only the reply for the conversation AND the words still in the box (replies can arrive out of order).
+    if (r?.ok && String(selectedRef.current) === String(id) && customerQueryRef.current === q) {
+      setCustomerMatches({ by: r.data.by, matches: r.data.matches || [] });
+    }
   }, [navigate]);
 
   useEffect(() => {
@@ -346,7 +360,7 @@ export default function TextingPage() {
                               {current.customer_id ? (
                                 <button type="button" className={SECONDARY} disabled={acting} onClick={() => act('link-customer', { customer_id: null })}>Unlink</button>
                               ) : (
-                                <button type="button" className={SECONDARY} disabled={acting} aria-expanded={linking} onClick={() => setLinking((v) => !v)}>Link customer</button>
+                                <button type="button" className={SECONDARY} disabled={acting} aria-expanded={linking} onClick={() => { setCustomerMatches({ by: 'phone', matches: [] }); setLinking((v) => !v); }}>Link customer</button>
                               )}
                               {current.status === 'closed' ? (
                                 <button type="button" className={SECONDARY} disabled={acting} onClick={() => act('reopen')}>Reopen</button>

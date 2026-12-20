@@ -155,3 +155,35 @@ test('before migration 0028: pilot layout, no tabs or team controls', async () =
   expect(within(header).queryByLabelText('Assigned to')).not.toBeInTheDocument();
   expect(within(header).queryByRole('button', { name: 'Close conversation' })).not.toBeInTheDocument();
 });
+
+test('switching conversation never shows the previous one\'s customer matches (review: wrong-customer link)', async () => {
+  login(['superadmin']);
+  let releaseB;
+  const gateB = new Promise((r) => { releaseB = r; });
+  const two = [{ ...CONVO, unread_count: 0, last_body: 'A' }, { ...CONVO, id: 2, phone: '+61400000002', unread_count: 0, last_body: 'B' }];
+  global.fetch = jest.fn(async (url) => {
+    const reply = (status, body) => ({ ok: status < 300, status, json: async () => body });
+    if (url.includes('resource=status')) return reply(200, STATUS);
+    if (url.includes('resource=conversations')) return reply(200, { ...LIST, conversations: two });
+    if (url.includes('resource=staff')) return reply(200, { staff: [] });
+    if (url.includes('resource=messages')) {
+      const id = Number(new URL(url, 'http://x').searchParams.get('conversation'));
+      return reply(200, { inboxReady: true, events: [], messages: [], conversation: two.find((c) => c.id === id) });
+    }
+    if (url.includes('resource=customer-search&conversation=1')) return reply(200, { by: 'phone', matches: [{ id: 7, name: 'Jo Bloggs' }] });
+    if (url.includes('resource=customer-search&conversation=2')) { await gateB; return reply(200, { by: 'phone', matches: [{ id: 9, name: 'Bea Two' }] }); }
+    return reply(404, {});
+  });
+  renderPage();
+  let header = await openConversation();
+  await userEvent.click(within(header).getByRole('button', { name: 'Link customer' }));
+  expect(await screen.findByRole('button', { name: 'Link Jo Bloggs' })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: /\+61400000002/ }));
+  header = await screen.findByRole('region', { name: 'Conversation' });
+  await within(header).findByText(/\+61400000002/);
+  await userEvent.click(within(header).getByRole('button', { name: 'Link customer' }));
+  await screen.findByRole('group', { name: 'Link a customer' });
+  expect(screen.queryByRole('button', { name: 'Link Jo Bloggs' })).not.toBeInTheDocument();
+  releaseB();
+  expect(await screen.findByRole('button', { name: 'Link Bea Two' })).toBeInTheDocument();
+});
