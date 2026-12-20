@@ -7,6 +7,7 @@ import { currentUserIsWorkshop, identityHeaders } from '../utils/workshopAccess'
 import { buildNavItems } from '../utils/nav';
 import { MobileNavButton, MobileNavDrawer, NavList } from '../components/PortalNav';
 import WorkshopHome from '../components/WorkshopHome';
+import SmsHealthBanner from '../components/SmsHealthBanner'; // S6
 
 /** Small inline bar chart (no external deps) */
 function BarChart({ data = [], onBarClick }) {
@@ -339,6 +340,8 @@ export default function Dashboard() {
             <WorkshopHome user={user} navItems={navItems} onLogout={handleLogout} />
           ) : (
           <>
+          {/* S6: office texting phone alert — superadmins, office hours, only when the pilot is on. */}
+          <SmsHealthBanner place="dashboard" />
           {/* G19: stock numbers for everyone; the waitlist cards (customer contact) are never
               shown to workshop logins (technician / workshop / the WK kiosk — G17). */}
           <div className="bg-white p-6 rounded shadow-md">

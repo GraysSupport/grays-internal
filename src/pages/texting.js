@@ -5,6 +5,7 @@ import HomeButton from '../components/homebutton';
 import { authHeaders, getRoles, hasAnyRole } from '../utils/auth';
 import { endExpiredSession } from '../utils/session';
 import { formatWhen } from '../utils/lotTracker';
+import SmsHealthBanner from '../components/SmsHealthBanner'; // S6
 
 // S1/S2 texting pilot (owner, 11 Dec 2026) — two-way texts through the office Android gateway
 // phone. Superadmin only, and only to the numbers on the pilot list (the server enforces both;
@@ -268,6 +269,7 @@ export default function TextingPage() {
               </span>
               <button type="button" className={SECONDARY} onClick={registerWebhooks}>Connect office phone</button>
             </div>
+            <SmsHealthBanner place="texting" />
             {notice && <p role="status" className="rounded border border-green-300 bg-green-50 p-2 text-sm">{notice}</p>}
             {error && <p role="alert" className="rounded border border-red-300 bg-red-50 p-2 text-sm text-red-800">{error}</p>}
 
