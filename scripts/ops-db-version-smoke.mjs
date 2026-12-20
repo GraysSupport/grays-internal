@@ -68,12 +68,20 @@ console.log('\nreal ledgers (read 17 Dec 2026, read-only)');
 {
   const prod = '0001_podium,0002_lead_lost_reason,0003_customer_type,0004_delivery_type,0005_product_lots,0006_user_roles_granted_by_fk,0007_delivery_board_notes,0008_delivery_run_order,0009_lot_checklists,0010_dispatch_evidence,0011_free_weights,0012_status_options,0013_lot_photos,0014_woo_stock_outbox,0015_woo_outbox_claimed_at,0016_woo_outbox_kind,0017_woo_outbox_collection,0018_ecom_auto_ticked,0019_woo_outbox_item_id,0020_product_condition,0021_delivery_rates,0023_to_be_booked_popup,0024_delivery_postcode,0025_supplier_products,0026_supplier_stock_log,0027_customer_state_postcode'.split(',');
   const dev = '0001_podium,0003_customer_type,0004_delivery_type,0005_product_lots,0009_lot_checklists,0010_dispatch_evidence,0011_free_weights,0012_status_options,0013_lot_photos,0014_woo_stock_outbox,0015_woo_outbox_claimed_at,0016_woo_outbox_kind,0017_woo_outbox_collection,0018_ecom_auto_ticked,0019_woo_outbox_item_id,0020_product_condition,0021_delivery_rates,0022_sms_pilot,0023_to_be_booked_popup,0024_delivery_postcode,0025_supplier_products,0026_supplier_stock_log,0027_customer_state_postcode'.split(',');
-  const code = BUNDLED_MIGRATIONS.filter((v) => v <= '0027_~'); // the build as of 17 Dec 2026
+  // the build as of 17 Dec 2026 (before the texting pilot #160 bundled 0022)
+  const code = BUNDLED_MIGRATIONS.filter((v) => v <= '0027_~' && v !== '0022_sms_pilot');
   const p = dbVersionReport(prod, code);
   check('Production: 0027 · code expects 0027, up to date, nothing unrecorded or extra', p.database === '0027' && p.code_expects === '0027' && !p.behind && !p.unrecorded.length && !p.extra.length);
   const d = dbVersionReport(dev, code);
   check('Neon dev: not behind; 0002/0006/0007/0008 unrecorded; 0022 (pilot) extra', !d.behind && d.unrecorded.map((v) => v.slice(0, 4)).join() === '0002,0006,0007,0008' && d.extra.join() === '0022_sms_pilot');
   check('Production one update short (e.g. before 0027 was applied) → red, naming it', dbVersionReport(prod.slice(0, -1), code).missing.join() === '0027_customer_state_postcode');
+  // #160 merged: the code now expects 0022 too. Production stays red, naming 0022, until 0022 is run at merge;
+  // Neon dev (which already has it) is no longer 'extra'.
+  const withPilot = BUNDLED_MIGRATIONS.filter((v) => v <= '0027_~');
+  check('pilot bundled: 0022_sms_pilot is in BUNDLED_MIGRATIONS', withPilot.includes('0022_sms_pilot'));
+  check('pilot bundled: Production without 0022 → red, naming only 0022', dbVersionReport(prod, withPilot).missing.join() === '0022_sms_pilot');
+  const dp = dbVersionReport(dev, withPilot);
+  check('pilot bundled: Neon dev → not behind, nothing extra', !dp.behind && !dp.extra.length);
 }
 
 function fakeClient({ rows, throwCode } = {}) {
