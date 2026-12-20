@@ -35,6 +35,14 @@ check('Saturday 10:00 → out', !health.isOfficeHours(at('2026-12-25T23:00:00Z')
 check('Sunday 10:00 → out', !health.isOfficeHours(at('2026-12-26T23:00:00Z')));
 check('winter (AEST, UTC+10): Wed 16 Jun 2027 09:30 → in', health.isOfficeHours(at('2027-06-15T23:30:00Z')));
 check('winter: 08:00 AEST → out (a UTC+11 assumption would say 09:00)', !health.isOfficeHours(at('2027-06-15T22:00:00Z')));
+// Review I3: Victorian public holidays are not office hours (the Christmas break starts 25 Dec 2026).
+check('Fri 25 Dec 2026 10:00 → out (Christmas)', !health.isOfficeHours(at('2026-12-24T23:00:00Z')));
+check('Mon 28 Dec 2026 → out (Boxing Day substitute)', !health.isOfficeHours(at('2026-12-27T23:00:00Z')));
+check('Fri 1 Jan 2027 → out', !health.isOfficeHours(at('2026-12-31T23:00:00Z')));
+check('Tue 29 Dec 2026 → in (an ordinary weekday)', health.isOfficeHours(at('2026-12-28T23:00:00Z')));
+check('SMS_HEALTH_QUIET_DATES adds closure days (Melbourne dates)', !health.isOfficeHours(at('2026-12-28T23:00:00Z'), { SMS_HEALTH_QUIET_DATES: '2026-12-29, 2026-12-30' }));
+check('quiet-dates junk is ignored', health.isOfficeHours(at('2026-12-28T23:00:00Z'), { SMS_HEALTH_QUIET_DATES: 'soon,29/12' }));
+check('melbourneDate is the Melbourne calendar day', health.melbourneClock(at('2026-12-24T23:00:00Z')).date === '2026-12-25');
 
 // ---- assessHealth ----
 console.log('\nassessHealth');
@@ -66,6 +74,16 @@ h = health.assessHealth({ now: NOW, row: good, cfg: { mock: false, signingKeySet
 check('no signing key → not_receiving', h.problems[0].code === 'not_receiving');
 h = health.assessHealth({ now: NOW, row: good, cfg: { mock: true, signingKeySet: true } });
 check('mock mode is a note, not a problem', h.ok && h.notes.some((n) => /mock/i.test(n)));
+// Review I2: in mock mode no webhooks arrive and sends stay "pending" — never alarm for that.
+h = health.assessHealth({ now: NOW, row: { last_seen_at: null, failed_recent: 0, stuck: 5 }, cfg: { mock: true, signingKeySet: true } });
+check('mock mode: never_seen + stuck texts are not problems (monitor stays 200)', h.ok && !h.alert);
+h = health.assessHealth({ now: NOW, row: { last_seen_at: null, failed_recent: 0, stuck: 0 }, cfg: { mock: true, signingKeySet: false } });
+check('mock mode still reports a missing signing key', h.problems.map((p) => p.code).join() === 'not_receiving');
+// Review I1: say when the phone's regular check-in (Ping) is not reaching the portal.
+h = health.assessHealth({ now: NOW, row: { ...good, last_event: 'sms:received' }, cfg });
+check('last event is not a ping → note to turn Ping on', h.ok && h.notes.some((n) => /Ping/.test(n)) && h.pingSeen === false);
+h = health.assessHealth({ now: NOW, row: { ...good, last_event: 'system:ping' }, cfg });
+check('pings arriving → no Ping note', !h.notes.some((n) => /Ping/.test(n)) && h.pingSeen === true);
 h = health.assessHealth({ now: NOW, row: { last_seen_at: minsBefore(NOW, 30), failed_recent: 4, stuck: 2 }, cfg });
 check('several at once, phone first', h.problems.map((p) => p.code).join() === 'phone_silent,sends_failing,queue_backed_up');
 const NIGHT = at('2026-12-21T11:00:00Z'); // Mon 22:00 Melbourne

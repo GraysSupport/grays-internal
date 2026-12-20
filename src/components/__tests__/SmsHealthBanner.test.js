@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import SmsHealthBanner from '../SmsHealthBanner';
 
@@ -28,9 +28,11 @@ test('dashboard: an office-hours problem shows a red alert with the reason and a
   login(['superadmin']);
   const f = installFetch(200, health());
   show('dashboard');
+  // Review m9: only the stable heading is the live region, so the changing minutes aren't re-announced.
   const alert = await screen.findByRole('alert');
   expect(alert).toHaveTextContent('Office texting phone needs attention');
-  expect(alert).toHaveTextContent('has not checked in for 25 min');
+  expect(alert).not.toHaveTextContent('25 min');
+  expect(screen.getByText(/has not checked in for 25 min/)).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Open Texting' })).toHaveAttribute('href', '/texting');
   expect(f.mock.calls[0][0]).toBe('/api/sms?resource=health');
 });
@@ -78,4 +80,38 @@ test('not a superadmin, or the dashboard switch off → never asks', async () =>
   f = installFetch(200, health());
   show('dashboard');
   expect(f).not.toHaveBeenCalled();
+});
+
+test('stops asking after the pilot is switched off or the login expires (review m8)', async () => {
+  login(['superadmin']);
+  jest.useFakeTimers();
+  try {
+    const f = installFetch(404, { code: 'SMS_PILOT_DISABLED' });
+    render(<MemoryRouter><SmsHealthBanner place="dashboard" pollMs={1000} /></MemoryRouter>);
+    await waitFor(() => expect(f).toHaveBeenCalledTimes(1));
+    await act(async () => { jest.advanceTimersByTime(5000); });
+    expect(f).toHaveBeenCalledTimes(1);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('skips polls while the tab is hidden', async () => {
+  login(['superadmin']);
+  jest.useFakeTimers();
+  const hidden = jest.spyOn(document, 'hidden', 'get');
+  try {
+    hidden.mockReturnValue(false);
+    const f = installFetch(200, health());
+    render(<MemoryRouter><SmsHealthBanner place="dashboard" pollMs={1000} /></MemoryRouter>);
+    await waitFor(() => expect(f).toHaveBeenCalledTimes(1));
+    hidden.mockReturnValue(true);
+    await act(async () => { jest.advanceTimersByTime(3000); });
+    expect(f).toHaveBeenCalledTimes(1);
+    hidden.mockReturnValue(false);
+    await act(async () => { jest.advanceTimersByTime(1000); });
+    expect(f).toHaveBeenCalledTimes(2);
+  } finally {
+    jest.useRealTimers();
+  }
 });
