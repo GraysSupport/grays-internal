@@ -26,6 +26,7 @@ import { buildJourney } from '../lib/customerJourney.js';
 import { handleWebsiteStockCron } from '../lib/wooStockRetry.js';
 import { handleWebsiteStock, handleWebsiteStockDrift } from '../lib/websiteStockView.js';
 import { handleDeliveryQuote } from '../lib/handlers/deliveryQuote.js'; // P37b
+import { handleSmsApi } from '../lib/smsPilot.js'; // S1/S2 texting pilot
 import { handleSystem } from '../lib/systemInfo.js'; // P51
 import { refuseWorkshop } from '../lib/workshopAccess.js';
 import { isPodiumEnabled, podiumDisabled } from '../lib/featureFlags.js';
@@ -170,6 +171,10 @@ export default async function handler(req, res) {
       case 'delivery-quote':
         return handleDeliveryQuote(req, res, { getClient: getClientWithTimezone });
 
+      // S1/S2 texting pilot (owner, 11 Dec 2026) — superadmin only, FEATURE_SMS_PILOT, query-form
+      // routes (?resource=). Inbound webhooks arrive at the standalone api/sms-webhook.js.
+      case 'sms':
+        return handleSmsApi(req, res, { getClient: getClientWithTimezone });
       // P51: superadmin "Database version · code expects" line on Settings. Read-only, one segment.
       case 'system':
         return handleSystem(req, res, { getClient: getClientWithTimezone });
