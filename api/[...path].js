@@ -27,6 +27,7 @@ import { handleWebsiteStockCron } from '../lib/wooStockRetry.js';
 import { handleWebsiteStock, handleWebsiteStockDrift } from '../lib/websiteStockView.js';
 import { handleDeliveryQuote } from '../lib/handlers/deliveryQuote.js'; // P37b
 import { handleSmsApi } from '../lib/smsPilot.js'; // S1/S2 texting pilot
+import { handleHealthCheck } from '../lib/smsHealth.js'; // S6
 import { handleSystem } from '../lib/systemInfo.js'; // P51
 import { refuseWorkshop } from '../lib/workshopAccess.js';
 import { isPodiumEnabled, podiumDisabled } from '../lib/featureFlags.js';
@@ -175,6 +176,11 @@ export default async function handler(req, res) {
       // routes (?resource=). Inbound webhooks arrive at the standalone api/sms-webhook.js.
       case 'sms':
         return handleSmsApi(req, res, { getClient: getClientWithTimezone });
+
+      // S6: office-phone health for an uptime monitor — SMS_HEALTH_KEY-checked (no login), codes only.
+      // 200 fine / 503 problem in office hours. One segment (Vercel routing).
+      case 'sms-health':
+        return handleHealthCheck(req, res, { getClient: getClientWithTimezone });
       // P51: superadmin "Database version · code expects" line on Settings. Read-only, one segment.
       case 'system':
         return handleSystem(req, res, { getClient: getClientWithTimezone });
