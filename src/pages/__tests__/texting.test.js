@@ -108,3 +108,42 @@ test('Enter sends once, even when pressed twice while sending', async () => {
   release();
   await waitFor(() => expect(f.mock.calls.filter(([u]) => u.includes('resource=send'))).toHaveLength(1));
 });
+
+// Owner, 21 Dec 2026: new texts must not make the page taller — the thread scrolls inside its own panel.
+test('the thread scrolls inside its own panel; the page itself is never scrolled', async () => {
+  login(['superadmin']);
+  installFetch();
+  const intoView = jest.fn();
+  Element.prototype.scrollIntoView = intoView;
+  const winScroll = jest.spyOn(window, 'scrollTo').mockImplementation(() => {});
+  const height = jest.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(900);
+  try {
+    renderPage();
+    await userEvent.click(await screen.findByRole('button', { name: /\+61412345678/ }));
+    await screen.findByText('Hi there');
+    const log = screen.getByRole('log', { name: 'Texts' });
+    // Fixed-height pane with its own scroll bar (min-h-0 lets a flex child shrink and scroll).
+    expect(log).toHaveClass('overflow-y-auto', 'min-h-0', 'flex-1');
+    const pane = screen.getByRole('region', { name: 'Messages' });
+    expect(pane).toHaveClass('min-h-0');
+    expect(pane.className).toMatch(/\bh-\[/); // a definite height on small screens too
+    // Opening a conversation jumps to the newest text inside the pane, not the page.
+    await waitFor(() => expect(log.scrollTop).toBe(900));
+    expect(intoView).not.toHaveBeenCalled();
+    expect(winScroll).not.toHaveBeenCalled();
+  } finally {
+    height.mockRestore();
+    winScroll.mockRestore();
+    delete Element.prototype.scrollIntoView;
+  }
+});
+
+test('the page is one screen tall on desktop: the conversation grid fills it instead of growing', () => {
+  login(['superadmin']);
+  installFetch();
+  renderPage();
+  const grid = screen.getByRole('region', { name: 'Messages' }).parentElement;
+  // An explicit min-height (not the flex default 'auto' = content height) is what stops it growing.
+  expect(grid).toHaveClass('md:flex-1', 'md:min-h-[22rem]', 'md:grid-rows-[minmax(0,1fr)]');
+  expect(screen.getByRole('complementary', { name: 'Conversations' })).toHaveClass('overflow-y-auto');
+});

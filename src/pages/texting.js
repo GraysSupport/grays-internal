@@ -53,7 +53,12 @@ export default function TextingPage() {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
-  const bottomRef = useRef(null);
+  // Owner, 21 Dec 2026: the thread scrolls inside its own pane (it used to grow the page and
+  // scrollIntoView scrolled the whole window). Stick to the newest text unless the reader has
+  // scrolled up to read older ones; opening a conversation or sending always jumps to the newest.
+  const listRef = useRef(null);
+  const stickRef = useRef(true);
+  const shownRef = useRef(null);
   const selectedRef = useRef(null);
   useEffect(() => { selectedRef.current = selected; }, [selected]);
 
@@ -92,11 +97,25 @@ export default function TextingPage() {
   }, [selected, loadThread]);
 
   const messageCount = thread.messages.length;
-  useEffect(() => { bottomRef.current?.scrollIntoView?.({ block: 'end' }); }, [messageCount, selected]);
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el) return;
+    const switched = shownRef.current !== selected;
+    shownRef.current = selected;
+    if (switched || stickRef.current) {
+      el.scrollTop = el.scrollHeight;
+      stickRef.current = true;
+    }
+  }, [messageCount, selected]);
+  const onThreadScroll = (e) => {
+    const el = e.currentTarget;
+    stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  };
 
   const send = async (e) => {
     e.preventDefault();
     if (sending || !text.trim()) return;
+    stickRef.current = true;
     setSending(true);
     setError(null);
     const body = selected === 'new' ? { to: newTo, text } : { conversation_id: selected, text };
@@ -132,7 +151,7 @@ export default function TextingPage() {
         <HomeButton />
         <BackButton />
       </div>
-      <div className="min-h-screen bg-gray-100 p-6 max-sm:pt-16">
+      <div className="min-h-screen bg-gray-100 p-6 max-sm:pt-16 md:flex md:h-dvh md:min-h-0 md:flex-col">
         <h1 className="mb-1 text-center text-xl font-bold">Texting (pilot)</h1>
         <p className="mb-4 text-center text-xs text-gray-700">Texts go through the office phone. Pilot: superadmins only, to the numbers on the pilot list.</p>
         {!isSuperadmin ? (
@@ -140,7 +159,7 @@ export default function TextingPage() {
         ) : disabled ? (
           <p className="rounded border bg-white p-4 text-center text-sm text-gray-700">The texting pilot is turned off on this site.</p>
         ) : (
-          <div className="mx-auto max-w-5xl space-y-3">
+          <div className="mx-auto w-full max-w-5xl space-y-3 md:flex md:min-h-0 md:flex-1 md:flex-col md:gap-3 md:space-y-0">
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-white p-3 text-sm">
               <span>
                 {status?.mock ? 'Mock mode (no gateway login set) · ' : ''}
@@ -153,8 +172,8 @@ export default function TextingPage() {
             {notice && <p role="status" className="rounded border border-green-300 bg-green-50 p-2 text-sm">{notice}</p>}
             {error && <p role="alert" className="rounded border border-red-300 bg-red-50 p-2 text-sm text-red-800">{error}</p>}
 
-            <div className="grid min-h-[60vh] grid-cols-1 gap-3 md:grid-cols-3">
-              <aside className="rounded-xl border bg-white p-2 md:col-span-1" aria-label="Conversations">
+            <div className="grid grid-cols-1 gap-3 md:min-h-[22rem] md:flex-1 md:grid-cols-3 md:grid-rows-[minmax(0,1fr)]">
+              <aside className="overflow-y-auto rounded-xl border bg-white p-2 max-md:max-h-[40vh] md:col-span-1" aria-label="Conversations">
                 <button type="button" className={`${PRIMARY} mb-2 w-full`} onClick={() => { selectedRef.current = 'new'; setSelected('new'); setThread({ conversation: null, messages: [] }); setError(null); }}>
                   New text
                 </button>
@@ -181,7 +200,7 @@ export default function TextingPage() {
                 </ul>
               </aside>
 
-              <section className="flex flex-col rounded-xl border bg-white md:col-span-2" aria-label="Messages">
+              <section className="flex h-[70dvh] min-h-0 flex-col rounded-xl border bg-white md:col-span-2 md:h-auto" aria-label="Messages">
                 {!selected ? (
                   <p className="m-auto p-6 text-sm text-gray-700">Pick a conversation or start a new text.</p>
                 ) : (
@@ -202,7 +221,8 @@ export default function TextingPage() {
                         <span>{current?.display_name || current?.phone || '…'}{current?.opted_out_at ? ' · Replied STOP: texts blocked' : ''}</span>
                       )}
                     </header>
-                    <ol className="flex-1 space-y-2 overflow-y-auto p-3" aria-live="polite">
+                    <div ref={listRef} role="log" aria-label="Texts" onScroll={onThreadScroll} className="min-h-0 flex-1 overflow-y-auto p-3">
+                    <ol className="space-y-2">
                       {thread.messages.map((m) => (
                         <li key={m.id} className={`flex ${m.direction === 'out' ? 'justify-end' : 'justify-start'}`}>
                           <div className={`max-w-[75%] rounded-2xl px-3 py-2 text-sm ${m.direction === 'out' ? 'bg-[#B50B1D] text-white' : 'bg-gray-100 text-gray-900'}`}>
@@ -213,8 +233,8 @@ export default function TextingPage() {
                           </div>
                         </li>
                       ))}
-                      <li ref={bottomRef} aria-hidden="true" />
                     </ol>
+                    </div>
                     <form onSubmit={send} className="flex gap-2 border-t p-3">
                       <label htmlFor="sms-text" className="sr-only">Message</label>
                       <textarea
