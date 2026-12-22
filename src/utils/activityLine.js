@@ -17,6 +17,10 @@ export function activityLine(l) {
       tone: NEEDS_HUMAN.test(msg) ? 'warn' : 'normal',
     };
   }
+  // P62: backorder lines carry their whole message in notes_log.
+  if ((l.event_type === 'ITEM_BACKORDERED' || l.event_type === 'BACKORDER_ALLOCATED') && (l.notes_log || '').trim()) {
+    return { text: `${l.ts}   ${l.event_type === 'ITEM_BACKORDERED' ? 'Backordered' : 'Backorder came in'} - ${l.user_id}: ${l.notes_log.trim()}`, tone: 'normal' };
+  }
   const text = l.workorder_items_id
     ? `${l.ts}   ${l.product_name ?? '(Item)'} — ${l.event_type}${l.current_item_status ? `: ${l.current_item_status}` : ''} - ${l.user_id}`
     : `${l.ts}   ${l.event_type} - ${l.user_id}`;

@@ -435,11 +435,17 @@ console.log('API — /api/collections?resource=website | website-apply (who may)
   check('nothing chosen → 400', r.code === 400 && r.calls.apply.length === 0);
 }
 {
-  // E-D7: Apply Stock and Inventory never touches the website.
+  // E-D7: Apply Stock and Inventory never puts stock on the website. P62 (23 Dec 2026) is the one narrow
+  // exception, in the other direction: units it hands to a waiting backorder are that workorder's sale, so
+  // if they were already listed they come OFF, through lib/backorders.js. Nothing else may appear here.
   const { readFileSync } = await import('node:fs');
   const src = readFileSync(new URL('../lib/handlers/collections.js', import.meta.url), 'utf8');
   const block = src.slice(src.indexOf("query.resource === 'apply-inventory'"), src.indexOf("query.resource === 'reset-inventory-apply'"));
-  check('Apply Stock and Inventory never touches the website (E-D7)', block.length > 100 && !/woo|website|outbox/i.test(block));
+  check('Apply Stock and Inventory never touches the website (E-D7)', block.length > 100 && !/woo|website|outbox/i.test(block
+    .replace(/websitePools: new Map\(affectedSkus\.map\(\(s\) => \[s, \[Number\(id\)\]\]\)\),/, '')
+    .replace(/await syncAllocatedWorkorders\(client, filled\.websiteWorkorderIds, \{ env: deps\.env \|\| process\.env, sync: deps\.syncWebsiteStock \}\);/, '')
+    .replace(/let filled = \{ allocated: \[\], websiteWorkorderIds: \[\] \};/, '')
+    .replace(/\/\/ P62: [^\n]*/g, '')));
 }
 
 console.log('migration 0017 (Neon dev only, additive + reversible)');

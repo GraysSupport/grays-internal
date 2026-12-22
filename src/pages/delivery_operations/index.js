@@ -29,7 +29,8 @@ function formatItemsFromItems(items) {
       const qty = formatQty(it.quantity);
       const name = it.product_name || it.product_id || '';
       const cond = it.condition || '';
-      return `${qty} × ${name}${cond ? ` (${cond})` : ''}`;
+      const owed = Number(it.backorder_qty) || 0; // P62
+      return `${qty} × ${name}${cond ? ` (${cond})` : ''}${owed > 0 ? ` [${formatQty(owed)} on backorder]` : ''}`;
     })
     .join(', ');
 }

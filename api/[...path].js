@@ -20,6 +20,7 @@ import { handleDirector } from '../lib/director.js';
 import { handleFreeWeights } from '../lib/freeWeights.js';
 import { readCustomerPlace, customerPlaceReady, placeMismatch } from '../lib/customerPlace.js'; // P11
 import { handleBrandNew } from '../lib/brandNew.js'; // P35
+import { handleBackorders } from '../lib/backorders.js'; // P62
 import { handleProducts } from '../lib/products.js'; // SEC1
 import { handleAccessLog } from '../lib/accessLog.js'; // SEC1
 import { buildJourney } from '../lib/customerJourney.js';
@@ -147,6 +148,9 @@ export default async function handler(req, res) {
       // G21 Brand New Free Weights stock. Query-form routes (?resource=), token-gated.
       case 'free-weights':
         return handleFreeWeightsRoute(req, res);
+      // P62: backordered workorder items — waiting list + where units came from (read-only). One segment.
+      case 'backorders':
+        return handleBackorders(req, res, { getClient: getClientWithTimezone });
       // P35: Brand New tab — supplier stock kept separate from warehouse stock. One segment.
       case 'brand-new':
         return handleBrandNew(req, res, { getClient: getClientWithTimezone });

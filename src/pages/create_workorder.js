@@ -6,6 +6,9 @@ import HomeButton from '../components/homebutton';
 import CreateCustomerModal from '../components/CreateCustomerModal';
 import { blockWorkshop } from '../components/WorkshopBlocked';
 import usePlaceSearch, { suburbOptions, useListKeyboard, placeListNote, postcodeForSave } from '../hooks/usePlaceSearch'; // owner, 11 Dec 2026: postcode → suburb + state; P41 suburb search + saved postcode
+import BackorderTick from '../components/BackorderTick'; // P62
+import useBackorderSummary from '../hooks/useBackorderSummary';
+import { isBackordered } from '../utils/backorder';
 import { conditionForPickedProduct } from '../utils/productCondition'; // P34
 
 const DELIVERY_STATES = ['VIC', 'NSW', 'ACT', 'TAS', 'QLD', 'WA', 'SA', 'NT'];
@@ -75,6 +78,7 @@ function CreateWorkorderPage() {
   const postcodeKeys = useListKeyboard(postcodeOpen ? postcodeOptions.length : 0, (i) => pickSuburb(postcodeOptions[i]), () => setPostcodeOpen(false));
   const suburbKeys = useListKeyboard(suburbOpen ? suburbMatches.length : 0, (i) => pickSuburb(suburbMatches[i]), () => setSuburbOpen(false));
   const suburbNote = placeListNote({ suburb: form.delivery_suburb, picked: placePicked, search: suburbSearch, options: suburbMatches });
+  const backorderSummary = useBackorderSummary(); // P62
   const [users, setUsers] = useState([]);
   const [technicians, setTechnicians] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -230,8 +234,10 @@ function CreateWorkorderPage() {
       // Normalize and keep rows that have content OR are explicitly custom
       const cleanedItems = form.items
         // P34: condition_prefilled is screen-only state — never sent.
-        .map(({ condition_prefilled: _prefilled, ...it }) => ({
+        // P62: the Backorder tick is sent only while the line is really short of stock.
+        .map(({ condition_prefilled: _prefilled, backordered: _ticked, ...it }) => ({
           ...it,
+          ...(backorderSummary.ready && isBackordered({ ...it, backordered: _ticked }, productBySku.get(String(it.product_id))) ? { backordered: true } : {}),
           quantity: it.quantity === '' ? null : Number(it.quantity),
         }))
         .filter((it) => {
@@ -809,6 +815,13 @@ function CreateWorkorderPage() {
                         </div>
                       )}
                     </div>
+                    <BackorderTick
+                      className="md:col-span-5"
+                      row={item}
+                      product={selectedProduct}
+                      summary={backorderSummary}
+                      onChange={(v) => updateItem(index, 'backordered', v)}
+                    />
                   </div>
                 );
               })}

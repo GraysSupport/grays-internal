@@ -195,6 +195,8 @@ export default function CollectionWebsitePanel({ collectionId }) {
                       <td className="p-2 text-right">{skip ? '—' : it.remaining}</td>
                       <td className={`p-2 ${TONE[it.tone] || TONE.muted}`}>
                         {it.note || (skip ? 'Not synced' : '')}
+                        {/* P62: promised to backorders before they were sent — never sold on the website. */}
+                        {Number(it.held) > 0 && <div className="text-gray-700">{it.held} kept for backorders, not sent</div>}
                         {it.canRetry && (
                           <>
                             {' '}

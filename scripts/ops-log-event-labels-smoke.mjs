@@ -32,6 +32,7 @@ const LOG_EVENT_LABELS = new Set([
   'ITEM_COMPLETED', 'WORKORDER_COMPLETED', 'DELIVERY_ORDER_CREATED', 'DELIVERY_BOOKED',
   'ORDER_DISPATCHED', 'PAYMENT_UPDATED', 'NOTE_ADDED', 'ITEM_ADDED', 'ITEM_REMOVED',
   'WORKORDER_FLAG_CHANGED', 'WORKORDER_REOPENED', 'WEBSITE_STOCK_SYNC',
+  'ITEM_BACKORDERED', 'BACKORDER_ALLOCATED', // P62, migration 0029
 ]);
 
 const bearer = (id, roles) => `Bearer ${jwt.sign({ id, email: `${id}@x`, roles }, process.env.JWT_SECRET, { expiresIn: '1h' })}`;
