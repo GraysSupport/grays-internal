@@ -57,6 +57,7 @@ console.log('\ntwo people on one ticket:');
   const e = (changes, expected) => refused(() => R.checkExpected(t, changes, expected));
   check('the same field changed since → refused, naming it', /Description/.test(e({ description: 'Mine' }, { description: 'x' })?.[1]) && e({ description: 'Mine' }, { description: 'x' })[0] === 409);
   eq('a different field, an up-to-date one, or the same new value → fine', [e({ title: 'New' }, { title: 'Belt slips' }), e({ description: 'Mine' }, { description: 'Kim wrote this' }), e({ description: 'Kim wrote this' }, { description: 'x' })], [null, null, null]);
+  check('names exactly the fields that clash, serial numbers included', (() => { try { R.checkExpected(t, { description: 'Mine', title: 'New' }, { description: 'x', title: 'Belt slips' }, [{ field: 'serial:3', label: 'Serial number for X' }]); } catch (x) { return JSON.stringify(x.clash) === '["description","serial:3"]'; } return false; })());
   check('a save that does not say what it saw is refused', e({ title: 'New' }, undefined)?.[0] === 409);
 }
 
@@ -87,7 +88,7 @@ console.log('\nemail alerts to staff:');
     return [log[0], out.sent];
   };
   const no = async () => { throw new Error('ErrorAccessDenied'); };
-  eq('sent, retried, given up after 5, dropped when reassigned', [await run({}, async () => {}), await run({}, no), await run({ attempts: 5 }, no), await run({ still_true: false }, async () => {})], [['sent', 1], ['waiting', 0], ['failed', 0], ['dropped', 0]]);
+  eq('sent, retried, given up after 5, dropped when reassigned, never repeated after a slow reply', [await run({}, async () => {}), await run({}, no), await run({ attempts: 5 }, no), await run({ still_true: false }, async () => {}), await run({}, async () => { throw Object.assign(new Error('timeout'), { maybeSent: true }); })], [['sent', 1], ['waiting', 0], ['failed', 0], ['dropped', 0], ['sent', 1]]);
   const calls = [];
   await createGraph({ env: on, fetch: async (u, o) => { calls.push([String(u), o]); return { ok: true, status: 202, json: async () => ({ access_token: 'tok' }), text: async () => '' }; } }).sendMail('portal@example.com', { to: 'gm@example.com', subject: 'S', text: 'T' });
   const sent = JSON.parse(calls[1][1].body).message;

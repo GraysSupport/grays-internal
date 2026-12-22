@@ -20,6 +20,7 @@ function TicketPage() {
   // Everything typed but not saved: field → { base: what it was when typing began, value }. A save elsewhere on
   // the page never touches these, and the server refuses a save whose base is out of date.
   const [drafts, setDrafts] = useState({});
+  const [theirs, setTheirs] = useState({}); // fields someone else changed under us → what is saved now
   const [reopen, setReopen] = useState(null);
   const [note, setNote] = useState({ kind: 'note', text: '' });
 
@@ -44,7 +45,7 @@ function TicketPage() {
 
   const resolved = ticket.status === 'Resolved';
   const current = (t, f) => (f.startsWith('serial:') ? t.items.find((i) => `serial:${i.id}` === f)?.serial_number : t[f]) || '';
-  const val = (f) => drafts[f]?.value ?? current(ticket, f);
+  const val = (f) => (resolved ? current(ticket, f) : drafts[f]?.value ?? current(ticket, f)); // a resolved ticket shows only what is saved
   const type = (f) => (e) => {
     const { value } = e.target;
     setDrafts((d) => {
@@ -68,7 +69,10 @@ function TicketPage() {
       // Someone else changed the same field: show theirs, keep what was typed, and let Save replace it knowingly.
       if (e.ticket) {
         setTicket(e.ticket);
-        setDrafts((d) => Object.fromEntries(Object.entries(d).map(([f, x]) => [f, { ...x, base: current(e.ticket, f) }]).filter(([, x]) => x.value !== x.base)));
+        // Only the fields we were told about: any other clash must still be refused when it is saved.
+        const told = e.clash || [];
+        setTheirs(Object.fromEntries(told.map((f) => [f, current(e.ticket, f)])));
+        setDrafts((d) => Object.fromEntries(Object.entries(d).map(([f, x]) => [f, told.includes(f) ? { ...x, base: current(e.ticket, f) } : x]).filter(([, x]) => x.value !== x.base)));
       }
       toast.error(e.message, { duration: 9000 });
     } finally { setBusy(false); }
@@ -92,6 +96,7 @@ function TicketPage() {
       after?.();
     });
   };
+  const theirsNote = (f) => (drafts[f] && f in theirs ? <span className="block font-normal text-amber-800">Now saved as: {theirs[f] || 'blank'}. Saving replaces it.</span> : null);
   const WORK = ['assigned_to', 'status', 'priority'];
   const DETAIL_FIELDS = DETAILS.map(([k]) => k);
   const SERIALS = ticket.items.map((i) => `serial:${i.id}`);
@@ -118,6 +123,13 @@ function TicketPage() {
               {resolved ? (
                 <>
                   <p>Resolved {shortDate(ticket.resolved_at)} by {names[ticket.resolved_by] || ticket.resolved_by}.</p>
+                  {Object.keys(drafts).length > 0 && (
+                    <div role="alert" className="space-y-1 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
+                      <p className="font-medium">Someone else resolved this ticket. What you had typed was not saved:</p>
+                      {Object.entries(drafts).map(([f, x]) => <p key={f} className="whitespace-pre-wrap break-words">{x.value || 'blank'}</p>)}
+                      <button type="button" className="underline" onClick={() => setDrafts({})}>Discard</button>
+                    </div>
+                  )}
                   {reopen === null ? <button type="button" className={SECONDARY} onClick={() => setReopen('')}>Reopen ticket</button> : (
                     <div className="space-y-2">
                       <label className={LABEL}>Why is it being reopened?<textarea rows={2} className={INPUT} value={reopen} onChange={(e) => setReopen(e.target.value)} /></label>
@@ -135,14 +147,17 @@ function TicketPage() {
                       {ticket.assigned_to && !names[ticket.assigned_to] && <option value={ticket.assigned_to}>{ticket.assigned_name || ticket.assigned_to}</option>}
                       {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                     </select>
+                    {theirsNote('assigned_to')}
                   </label>
                   <label className={LABEL}>Status
                     <select className={INPUT} value={val('status')} onChange={type('status')}>
                       {STATUSES.filter((s) => s !== 'Resolved' && (s !== 'New' || ticket.status === 'New')).map((s) => <option key={s}>{s}</option>)}
                     </select>
+                    {theirsNote('status')}
                   </label>
                   <label className={LABEL}>Importance
                     <select className={INPUT} value={val('priority')} onChange={type('priority')}>{PRIORITIES.map((p) => <option key={p}>{p}</option>)}</select>
+                    {theirsNote('priority')}
                   </label>
                 </div>
                 {dirty(...WORK) && (
@@ -166,6 +181,7 @@ function TicketPage() {
                     <label key={k} className={LABEL}>{text}
                       {k === 'description' ? <textarea rows={6} className={INPUT} value={val(k)} onChange={type(k)} />
                         : <input className={INPUT} maxLength={k === 'title' ? 120 : undefined} value={val(k)} onChange={type(k)} />}
+                      {theirsNote(k)}
                     </label>
                   ))}
                   <button type="submit" className={PRIMARY} disabled={busy}>Save details</button>{' '}
@@ -199,6 +215,7 @@ function TicketPage() {
                   </div>
                   <label className={LABEL}>Serial number
                     <input className={INPUT} disabled={resolved} value={val(`serial:${i.id}`)} onChange={type(`serial:${i.id}`)} placeholder="Not recorded" />
+                    {theirsNote(`serial:${i.id}`)}
                   </label>
                 </div>
               ))}
@@ -210,18 +227,23 @@ function TicketPage() {
               <div className="grid gap-3 sm:grid-cols-[12rem_1fr]">
                 <label className={LABEL}>Decision
                   <select className={INPUT} disabled={resolved} value={val('coverage')} onChange={type('coverage')}>{COVERAGE.map((c) => <option key={c}>{c}</option>)}</select>
+                  {theirsNote('coverage')}
                 </label>
                 {val('coverage') !== 'Not decided' && (
-                  <label className={LABEL}>Reason *<input className={INPUT} disabled={resolved} value={val('coverage_reason')} onChange={type('coverage_reason')} /></label>
+                  <label className={LABEL}>Reason *<input className={INPUT} disabled={resolved} value={val('coverage_reason')} onChange={type('coverage_reason')} />{theirsNote('coverage_reason')}</label>
                 )}
               </div>
               {dirty(...DECISION) && !resolved && <button type="button" className={SECONDARY} disabled={busy} onClick={() => save(DECISION)}>Save decision</button>}
               <label className={LABEL}>What was the outcome?
                 <textarea rows={3} className={INPUT} disabled={resolved} value={val('resolution')} onChange={type('resolution')} placeholder="Belt replaced on site, customer happy" />
+                {theirsNote('resolution')}
               </label>
               {!resolved && (
                 <div className="flex flex-wrap gap-2">
-                  <button type="button" className={PRIMARY} disabled={busy} onClick={() => save([...DECISION, 'resolution', ...SERIALS], { extra: { status: 'Resolved' }, done: `${ticket.number} resolved` })}>Mark as resolved</button>
+                  <button type="button" className={PRIMARY} disabled={busy} onClick={() => {
+                    if (dirty(...WORK, ...DETAIL_FIELDS)) { toast.error('Save or undo your other changes on this ticket first', { duration: 7000 }); return; }
+                    save([...DECISION, 'resolution', ...SERIALS], { extra: { status: 'Resolved' }, done: `${ticket.number} resolved` });
+                  }}>Mark as resolved</button>
                   {dirty('resolution') && <button type="button" className={SECONDARY} disabled={busy} onClick={() => save(['resolution'])}>Save outcome for now</button>}
                 </div>
               )}

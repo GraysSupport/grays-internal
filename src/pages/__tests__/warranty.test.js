@@ -136,16 +136,38 @@ describe('ticket page', () => {
     expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument();
   });
   test('someone else changed the same field: theirs is shown, mine is kept, and saving again replaces it knowingly', async () => {
-    api({ 'PATCH ticket': [409, { error: 'Someone else has just changed this ticket (Description). Check it, then save again', ticket: { ...TICKET, description: 'Kim wrote this' } }] });
+    api({ 'PATCH ticket': [409, { error: 'Someone else has just changed this ticket (Description). Check it, then save again', clash: ['description'], ticket: { ...TICKET, description: 'Kim wrote this', resolution: 'Kim’s outcome' } }] });
     at('/warranty/7');
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit details' }));
+    fireEvent.change(await screen.findByLabelText('What was the outcome?'), { target: { value: 'My outcome' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Edit details' }));
     fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'My version' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save details' }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/Someone else/), expect.anything()));
     expect(last('PATCH ticket').body).toEqual({ changes: { description: 'My version' }, expected: { description: 'Slips at speed' } });
-    expect(screen.getByLabelText('Description')).toHaveValue('My version');
+    expect(screen.getByLabelText(/^Description/)).toHaveValue('My version');
+    expect(screen.getByText('Now saved as: Kim wrote this. Saving replaces it.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Save details' }));
     await waitFor(() => expect(last('PATCH ticket').body.expected).toEqual({ description: 'Kim wrote this' }));
+    // The outcome clash was not mentioned, so saving it must still say what I saw, and be refused.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save outcome for now' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Save outcome for now' }));
+    await waitFor(() => expect(last('PATCH ticket').body).toEqual({ changes: { resolution: 'My outcome' }, expected: { resolution: '' } }));
+  });
+  test('resolved by someone else meanwhile: their outcome is shown, mine is marked not saved', async () => {
+    api({ 'PATCH ticket': [409, { error: 'Someone else', clash: ['resolution'], ticket: { ...TICKET, status: 'Resolved', resolution: 'Kim fixed it', resolved_by: 'KM', resolved_at: '2026-12-22T01:00:00Z' } }] });
+    at('/warranty/7');
+    fireEvent.change(await screen.findByLabelText('What was the outcome?'), { target: { value: 'My outcome' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save outcome for now' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/was not saved:.*My outcome/);
+    expect(screen.getByRole('textbox', { name: /What was the outcome/ })).toHaveValue('Kim fixed it');
+  });
+  test('resolving waits for other unsaved changes', async () => {
+    api();
+    at('/warranty/7');
+    fireEvent.change(await screen.findByLabelText('Assigned to'), { target: { value: 'KM' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Mark as resolved' }));
+    expect(toast.error).toHaveBeenCalledWith('Save or undo your other changes on this ticket first', expect.anything());
+    expect(last('PATCH ticket')).toBeUndefined();
   });
   test('resolving sends the decision and outcome together; a refusal says what is missing', async () => {
     api({ 'PATCH ticket': [422, { error: 'Before resolving: make the warranty decision', missing: ['coverage'] }] });

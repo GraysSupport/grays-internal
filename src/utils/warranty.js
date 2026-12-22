@@ -32,7 +32,7 @@ export async function warrantyApi(resource, { method = 'GET', params = {}, body 
     method, headers: identityHeaders(body ? { 'Content-Type': 'application/json' } : {}), ...(body ? { body: JSON.stringify(body) } : {}),
   });
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(d?.error || 'Something went wrong. Try again'), { status: r.status, missing: d?.missing, ticket: d?.ticket });
+  if (!r.ok) throw Object.assign(new Error(d?.error || 'Something went wrong. Try again'), { status: r.status, missing: d?.missing, ticket: d?.ticket, clash: d?.clash });
   return d;
 }
 
