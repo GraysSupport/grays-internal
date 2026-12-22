@@ -775,7 +775,7 @@ export default function WorkorderDetailPage() {
           technician_id: it.technician_id,
           item_sn: it.item_sn ?? null,
           // P62: "it isn't actually in stock" — these units go on backorder with this save.
-          ...(Number(it.raise_backorder) > 0 && it.status === 'Not in Workshop' ? { backorder: Number(it.raise_backorder) } : {}),
+          ...(Number(it.raise_backorder) > 0 && it.status === 'Not in Workshop' && !(Number(products.find((p) => p.sku === it.product_id)?.stock) > 0) ? { backorder: Number(it.raise_backorder) } : {}),
           ...(isSuperadmin && 'selling_price' in it ? { selling_price: it.selling_price === '' ? null : (it.selling_price ?? null) } : {}),
         })),
 
