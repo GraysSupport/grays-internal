@@ -22,9 +22,10 @@ site and nothing else. This adds one more thing: sending as one mailbox.
 
 1. In the Entra admin centre open **Enterprise applications** (not "App registrations", which shows a different Object ID),
    choose **Grays Portal - Dispatch Evidence**, and copy its **Application ID** and **Object ID**.
-2. Open PowerShell and connect to Exchange Online:
+2. Open PowerShell and connect to Exchange Online (the first line is only needed once per computer):
 
    ```powershell
+   Install-Module ExchangeOnlineManagement -Scope CurrentUser
    Connect-ExchangeOnline
    ```
 3. Tell Exchange about the app (paste in the two IDs):
@@ -75,10 +76,11 @@ redeploy Production, because Vercel only picks up new settings on a new deployme
 
 ## Good to know
 
-- To switch alerts off, set `WARRANTY_EMAILS` to `false` and redeploy. Nothing is saved up while they are off.
-- An email that fails is tried again each morning, up to 5 times. The ticket itself is never affected.
+- To switch alerts off, set `WARRANTY_EMAILS` to `false` and redeploy. Nothing new is saved up while they are off.
+- An email that fails is tried again up to 5 times, at least an hour apart, and dropped after 6 days. The ticket itself is never affected.
 - The app's client secret expires (24 months at most). When it does, both alerts and dispatch photos stop until it is
   renewed.
+- The email includes the ticket's title, so keep phone numbers and addresses out of titles.
 - Preview copies of the portal never send email.
 
 Microsoft's instructions, checked 23 Dec 2026:

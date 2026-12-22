@@ -26,7 +26,7 @@ const ORDER = {
   ],
 };
 const TICKET = {
-  ticket_id: 7, number: 'WT-0007', version: 4, title: 'Belt slips', description: 'Slips at speed', status: 'In progress', priority: 'High', coverage: 'Not decided', coverage_reason: null, resolution: null,
+  ticket_id: 7, number: 'WT-0007', title: 'Belt slips', description: 'Slips at speed', status: 'In progress', priority: 'High', coverage: 'Not decided', coverage_reason: null, resolution: null,
   workorder_id: 41, invoice: '1041', contact_name: 'Iron Gym', contact_phone: '0400', contact_email: null, site_address: null, assigned_to: 'GM', assigned_name: 'Gray', created_by: 'KM', created_name: 'Kim', created_at: '2026-12-20T01:00:00Z', sale_date: '2026-10-01', salesperson: 'BR', deliveries: [],
   items: [{ id: 11, sku: 'TREAD', name: 'Treadmill', condition: 'Reco', quantity: 1, serial_number: null, lot_numbers: ['L00042'] }],
   events: [{ id: 1, kind: 'created', user_id: 'KM', user_name: 'Kim', created_at: '2026-12-20T01:00:00Z' }],
@@ -87,13 +87,13 @@ describe('ticket list', () => {
 
 describe('new ticket', () => {
   test('from a workorder: details pulled in, only ticked items sent, duplicate ticket warned', async () => {
-    api({ 'POST ticket': [201, { ticket: { ...TICKET } }] });
+    api({ 'POST ticket': [201, { ticket_id: 7, ticket: { ...TICKET } }] });
     at('/warranty/new?workorder=41');
     fireEvent.click(await screen.findByRole('checkbox', { name: /Treadmill/ }));
     expect(screen.getByText(/Sold 1 Oct 2026 by BR\. Delivered 20 Oct 2026\./)).toBeInTheDocument();
     expect(screen.getByText(/Already on an open ticket/)).toHaveTextContent('WT-0003');
     expect(screen.getByLabelText('Name *')).toHaveValue('Iron Gym');
-    fireEvent.change(screen.getByLabelText('How many'), { target: { value: '1' } });
+    expect(screen.getByLabelText('How many')).toHaveValue(1);
     fireEvent.change(screen.getByLabelText('Serial number (if known)'), { target: { value: 'SN9' } });
     fireEvent.change(screen.getByLabelText('Short title *'), { target: { value: 'Belt slips' } });
     fireEvent.change(screen.getByLabelText('Description *'), { target: { value: 'At speed' } });
@@ -101,7 +101,7 @@ describe('new ticket', () => {
     fireEvent.change(await screen.findByLabelText('Assign to'), { target: { value: 'KM' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create ticket' }));
     await waitFor(() => expect(last('POST ticket')).toBeTruthy());
-    expect(last('POST ticket').body).toMatchObject({ workorder_id: 41, title: 'Belt slips', description: 'At speed', priority: 'Urgent', assigned_to: 'KM', contact_name: 'Iron Gym', order_items: [{ workorder_items_id: 1, quantity: '1', serial_number: 'SN9' }] });
+    expect(last('POST ticket').body).toMatchObject({ workorder_id: 41, title: 'Belt slips', description: 'At speed', priority: 'Urgent', assigned_to: 'KM', contact_name: 'Iron Gym', order_items: [{ workorder_items_id: 1, quantity: 1, serial_number: 'SN9' }] });
     expect(last('POST ticket').body.create_key).toBeTruthy();
     expect(last('POST ticket').body.typed_items).toBeUndefined();
     expect(await screen.findByRole('heading', { name: 'Belt slips' })).toBeInTheDocument();
@@ -119,14 +119,33 @@ describe('new ticket', () => {
 });
 
 describe('ticket page', () => {
-  test('changing importance saves it with the version, and keeps a half-typed outcome', async () => {
-    api({ 'PATCH ticket': { ticket: { ...TICKET, version: 5, priority: 'Urgent' } } });
+  test('importance is saved on purpose, with what it was, and a half-typed outcome survives', async () => {
+    let finish;
+    api();
     at('/warranty/7');
-    fireEvent.change(await screen.findByLabelText('What was the outcome?'), { target: { value: 'Belt repl' } });
-    fireEvent.change(screen.getByLabelText('Importance'), { target: { value: 'Urgent' } });
+    fireEvent.change(await screen.findByLabelText('Importance'), { target: { value: 'Urgent' } });
+    expect(last('PATCH ticket')).toBeUndefined(); // arrowing through a list never saves by itself
+    const plain = global.fetch;
+    global.fetch = jest.fn((url, opts) => (opts?.method === 'PATCH' ? new Promise((r) => { finish = () => r({ ok: true, status: 200, json: async () => ({ ticket: { ...TICKET, priority: 'Urgent' } }) }); calls.push({ key: 'PATCH ticket', body: JSON.parse(opts.body) }); }) : plain(url, opts)));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    fireEvent.change(screen.getByLabelText('What was the outcome?'), { target: { value: 'Belt repl' } }); // typed while saving
+    finish();
     await waitFor(() => expect(toast.success).toHaveBeenCalled());
-    expect(last('PATCH ticket').body).toEqual({ version: 4, changes: { priority: 'Urgent' } });
+    expect(last('PATCH ticket').body).toEqual({ changes: { priority: 'Urgent' }, expected: { priority: 'High' } });
     expect(screen.getByLabelText('What was the outcome?')).toHaveValue('Belt repl');
+    expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument();
+  });
+  test('someone else changed the same field: theirs is shown, mine is kept, and saving again replaces it knowingly', async () => {
+    api({ 'PATCH ticket': [409, { error: 'Someone else has just changed this ticket (Description). Check it, then save again', ticket: { ...TICKET, description: 'Kim wrote this' } }] });
+    at('/warranty/7');
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit details' }));
+    fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'My version' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save details' }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/Someone else/), expect.anything()));
+    expect(last('PATCH ticket').body).toEqual({ changes: { description: 'My version' }, expected: { description: 'Slips at speed' } });
+    expect(screen.getByLabelText('Description')).toHaveValue('My version');
+    fireEvent.click(screen.getByRole('button', { name: 'Save details' }));
+    await waitFor(() => expect(last('PATCH ticket').body.expected).toEqual({ description: 'Kim wrote this' }));
   });
   test('resolving sends the decision and outcome together; a refusal says what is missing', async () => {
     api({ 'PATCH ticket': [422, { error: 'Before resolving: make the warranty decision', missing: ['coverage'] }] });
@@ -149,7 +168,7 @@ describe('ticket page', () => {
     expect(await history.findByText('Sending photos')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Serial number'), { target: { value: 'SN9' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save serial numbers' }));
-    await waitFor(() => expect(last('PATCH ticket').body).toEqual({ version: 4, changes: {}, items: [{ id: 11, serial_number: 'SN9' }] }));
+    await waitFor(() => expect(last('PATCH ticket').body).toEqual({ changes: {}, expected: {}, items: [{ id: 11, serial_number: 'SN9', expected: '' }] }));
   });
   test('a resolved ticket is locked until it is reopened with a reason', async () => {
     api({ 'GET ticket': { ready: true, ticket: { ...TICKET, status: 'Resolved', coverage: 'Covered', coverage_reason: 'x', resolution: 'Fixed', resolved_by: 'KM', resolved_at: '2026-12-22T01:00:00Z' } }, 'PATCH ticket': { ticket: TICKET } });

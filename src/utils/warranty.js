@@ -23,7 +23,7 @@ export const priorityChip = (p) => `${CHIP} ${PRIORITY_CLS[p] || PRIORITY_CLS.No
 export const statusChip = (s) => `${CHIP} ${STATUS_CLS[s] || PRIORITY_CLS.Normal}`;
 export const PRIMARY = 'rounded bg-[#B50B1D] px-4 py-2 font-medium text-white hover:bg-[#930917] disabled:cursor-not-allowed disabled:opacity-50';
 export const SECONDARY = 'rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 hover:bg-gray-50 disabled:opacity-50';
-export const INPUT = 'w-full rounded border bg-white p-2';
+export const INPUT = 'w-full rounded border bg-white p-2 font-normal';
 
 /** One request to the warranty API. Throws an Error with the server's own words (`missing` / `status` attached). */
 export async function warrantyApi(resource, { method = 'GET', params = {}, body } = {}) {
@@ -32,7 +32,7 @@ export async function warrantyApi(resource, { method = 'GET', params = {}, body 
     method, headers: identityHeaders(body ? { 'Content-Type': 'application/json' } : {}), ...(body ? { body: JSON.stringify(body) } : {}),
   });
   const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(d?.error || 'Something went wrong. Try again'), { status: r.status, missing: d?.missing });
+  if (!r.ok) throw Object.assign(new Error(d?.error || 'Something went wrong. Try again'), { status: r.status, missing: d?.missing, ticket: d?.ticket });
   return d;
 }
 

@@ -67,7 +67,7 @@ function NewTicketPage() {
       if (!o) return;
       setOrder(o);
       setManual(false);
-      setPicked(o.items.length === 1 ? { [o.items[0].workorder_items_id]: { quantity: o.items[0].quantity, serial_number: o.items[0].serial_number || '' } } : {});
+      setPicked(o.items.length === 1 ? { [o.items[0].workorder_items_id]: { quantity: Math.min(1, o.items[0].quantity), serial_number: o.items[0].serial_number || '' } } : {});
       setForm((f) => ({ ...f, contact_name: o.customer_name || '', contact_phone: o.customer_phone || '', contact_email: o.customer_email || '', site_address: o.customer_address || '' }));
     } catch (e) { toast.error(e.message); }
   }, []);
@@ -78,7 +78,7 @@ function NewTicketPage() {
   const toggle = (it) => setPicked((p) => {
     const next = { ...p };
     if (next[it.workorder_items_id]) delete next[it.workorder_items_id];
-    else next[it.workorder_items_id] = { quantity: it.quantity, serial_number: it.serial_number || '' };
+    else next[it.workorder_items_id] = { quantity: Math.min(1, it.quantity), serial_number: it.serial_number || '' };
     return next;
   });
   const setPick = (id, k, v) => setPicked((p) => ({ ...p, [id]: { ...p[id], [k]: v } }));
@@ -90,7 +90,7 @@ function NewTicketPage() {
     setError('');
     setSaving(true);
     try {
-      const { ticket } = await warrantyApi('ticket', {
+      const { ticket_id: ticketId, ticket, existing } = await warrantyApi('ticket', {
         method: 'POST',
         body: {
           ...form, create_key: key.current,
@@ -99,8 +99,9 @@ function NewTicketPage() {
             : { typed_items: typed.filter((t) => t.name.trim() || t.serial_number.trim()) }),
         },
       });
-      toast.success(`${ticket.number} created`);
-      navigate(`/warranty/${ticket.ticket_id}`, { replace: true });
+      if (existing) toast('This ticket was already created a moment ago. Check it has your latest details', { duration: 9000 });
+      else toast.success(`${ticket?.number || 'Ticket'} created`);
+      navigate(`/warranty/${ticketId}`, { replace: true });
     } catch (err) {
       setError(err.message);
       setSaving(false);
@@ -112,7 +113,7 @@ function NewTicketPage() {
   return (
     <>
       <div className="fixed top-4 left-6 z-50 flex gap-2"><HomeButton /><BackButton /></div>
-      <main className="mx-auto min-h-screen max-w-3xl space-y-4 bg-gray-50 p-4 pt-16 text-gray-900">
+      <main className="min-h-screen bg-gray-50 p-4 pt-16 text-gray-900"><div className="mx-auto max-w-3xl space-y-4">
         <h1 className="text-2xl font-semibold">New warranty or service ticket</h1>
         <form onSubmit={save} className="space-y-4">
           <section aria-labelledby="w-order" className={card}>
@@ -188,6 +189,7 @@ function NewTicketPage() {
           <section aria-labelledby="w-issue" className={card}>
             <h2 id="w-issue" className="font-semibold">2. The issue</h2>
             <label className={label}>Short title *<input className={INPUT} maxLength={120} value={form.title} onChange={set('title')} placeholder="Treadmill belt slips at speed" /></label>
+            <p className="text-xs text-gray-600">The title goes in email alerts to staff, so leave out phone numbers and addresses.</p>
             <label className={label}>Description *<textarea rows={6} className={INPUT} value={form.description} onChange={set('description')} placeholder="What happened, when it started, and anything the customer has already tried" /></label>
             <div className="grid gap-3 sm:grid-cols-2">
               <label className={label}>Importance
@@ -215,7 +217,7 @@ function NewTicketPage() {
           {error && <p role="alert" className="rounded border border-red-300 bg-white p-3 text-red-700">{error}</p>}
           <button type="submit" className={`${PRIMARY} w-full`} disabled={saving}>{saving ? 'Creating…' : 'Create ticket'}</button>
         </form>
-      </main>
+      </div></main>
     </>
   );
 }

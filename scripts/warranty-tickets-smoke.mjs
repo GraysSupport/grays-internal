@@ -51,6 +51,15 @@ eq('says what is missing', refused(() => plan({ status: 'Resolved' })), [422, 'B
   eq('reopened, with the reason in the history', [re.set, re.reopened, re.events[0].body], [{ status: 'In progress' }, true, 'Slipping again']);
 }
 
+console.log('\ntwo people on one ticket:');
+{
+  const t = { ...base, description: 'Kim wrote this' };
+  const e = (changes, expected) => refused(() => R.checkExpected(t, changes, expected));
+  check('the same field changed since → refused, naming it', /Description/.test(e({ description: 'Mine' }, { description: 'x' })?.[1]) && e({ description: 'Mine' }, { description: 'x' })[0] === 409);
+  eq('a different field, an up-to-date one, or the same new value → fine', [e({ title: 'New' }, { title: 'Belt slips' }), e({ description: 'Mine' }, { description: 'Kim wrote this' }), e({ description: 'Kim wrote this' }, { description: 'x' })], [null, null, null]);
+  check('a save that does not say what it saw is refused', e({ title: 'New' }, undefined)?.[0] === 409);
+}
+
 console.log('\ncreating:');
 {
   const good = { title: ' Belt slips ', description: 'Slips at speed', contact_name: 'Iron Gym', typed_items: [{ name: 'Treadmill', quantity: 1 }], priority: 'High' };
@@ -66,7 +75,7 @@ console.log('\nemail alerts to staff:');
   const { createGraph } = await import('../lib/msgraph.js');
   const on = { WARRANTY_EMAILS: 'true', MS_ALERT_MAILBOX: 'portal@example.com', MS_TENANT_ID: 't', MS_CLIENT_ID: 'c', MS_CLIENT_SECRET: 's', VERCEL_ENV: 'production' };
   eq('on only when everything is set, never on a Preview', [E.emailsOffBecause(on), ...['WARRANTY_EMAILS', 'MS_ALERT_MAILBOX', 'MS_CLIENT_SECRET'].map((k) => Boolean(E.emailsOffBecause({ ...on, [k]: '' }))), Boolean(E.emailsOffBecause({ ...on, VERCEL_ENV: 'preview' }))], ['', true, true, true, true]);
-  const queued = async (o, env = on) => { const sql = []; await E.queueAssigned({ query: async (t) => { sql.push(t); return { rows: [] }; } }, { ticketId: 1, assignedTo: 'GM', userId: 'GS', env, ...o }); return sql.length; };
+  const queued = async (o, env = on) => { const sql = []; await E.queueAssigned({ query: async (t) => { sql.push(t); return { rows: [] }; } }, { ticketId: 1, assignedTo: 'GM', userId: 'GS', env, ...o }); return sql.filter((t) => /w4:queue/.test(t)).length; };
   eq('queued for someone else; not for yourself, nobody, or while off', [await queued({}), await queued({ userId: 'gm' }), await queued({ assignedTo: null }), await queued({}, {})], [1, 0, 0, 0]);
   const mail = E.assignedEmail({ ticket_id: 7, title: 'Belt\nslips', priority: 'Urgent', to_name: 'Gray', by_name: 'Nick', contact_phone: '0400 000 000' }, { PORTAL_URL: 'https://portal.example/' });
   eq('subject', mail.subject, 'Urgent: WT-0007 assigned to you: Belt slips');

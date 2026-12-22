@@ -39,6 +39,7 @@ function WarrantyListPage() {
 
   useEffect(() => { const t = setTimeout(() => setSearched(query.trim()), 300); return () => clearTimeout(t); }, [query]);
 
+  useEffect(() => { setData(null); }, [view, searched]); // never show one list's rows under another's tab
   const [attempt, setAttempt] = useState(0);
   const reload = useCallback(() => setAttempt((n) => n + 1), []);
   useEffect(() => {
@@ -57,7 +58,7 @@ function WarrantyListPage() {
   return (
     <>
       <div className="fixed top-4 left-6 z-50 flex gap-2"><HomeButton /><BackButton /></div>
-      <main className="mx-auto min-h-screen max-w-6xl space-y-4 bg-gray-50 p-4 pt-16 text-gray-900">
+      <main className="min-h-screen bg-gray-50 p-4 pt-16 text-gray-900"><div className="mx-auto max-w-6xl space-y-4">
         <header className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-2xl font-semibold">Warranty &amp; service</h1>
           <Link to="/warranty/new" className={PRIMARY}>New ticket</Link>
@@ -111,7 +112,7 @@ function WarrantyListPage() {
             {isSuperadmin && <EmailAlerts />}
           </>
         )}
-      </main>
+      </div></main>
     </>
   );
 }

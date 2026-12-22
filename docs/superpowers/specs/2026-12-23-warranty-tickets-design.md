@@ -1,6 +1,6 @@
 # Warranty tickets: design spec
 
-**Date:** 23 Dec 2026 · **Status:** waiting for owner review, nothing built · **Backlog rows:** W1 to W4
+**Date:** 23 Dec 2026 · **Status:** approved 23 Dec 2026 with changes (no due dates; email alerts built now); W1 + W4 built, W2 and W3 to come · **Backlog rows:** W1 to W4
 **Branch:** `feat/ops-w1-warranty-tickets` (from `main`, separate from backorders PR #188)
 
 ## 1. Purpose
@@ -9,9 +9,9 @@ Give the office one place to register a warranty issue, attach everything about 
 original order, assign it to someone and follow it through to a fix.
 
 **It works if:**
-- every warranty issue has a number, an owner and a due date;
+- every warranty issue has a number, an importance and an owner;
 - anyone in the office can open a ticket and see the whole story without asking around;
-- nothing sits unnoticed: unassigned and overdue tickets are obvious;
+- nothing sits unnoticed: unassigned and urgent tickets are obvious;
 - we can see what warranty costs us, by product.
 
 The unused `service` table (0 rows, five basic columns) is not reused. It stays untouched; dropping it
@@ -29,9 +29,9 @@ later needs a separate yes from the owner.
 | 6 | Customer contact | Logged in the ticket. The portal sends customers nothing | Owner |
 | 7 | Alerts | In the portal, plus email to staff | Owner |
 | 8 | Replacement / refund / credit | Superadmin approves | Owner |
-| 9 | Due dates | Urgent 1, High 3, Normal 7 business days, editable | Default, not yet confirmed |
-| 10 | Costs | Parts, freight and labour recorded on each fix step | Default, not yet confirmed |
-| 11 | Email sender | Microsoft 365, one mailbox | Default; mailbox to be named before W4 |
+| 9 | Importance | Urgent, High or Normal: a category only, with no dates or deadlines | Owner |
+| 10 | Costs | Parts, freight and labour recorded on each fix step | Default, not yet confirmed (W3) |
+| 11 | Email sender | Microsoft 365, one mailbox; the owner sets it up from `docs/WARRANTY_EMAIL_SETUP.md` | Owner |
 
 **Accepted effects of decision 5:** the workshop does not see warranty jobs in its list, and parts used do
 not come off stock. The ticket says so on workshop and parts steps, so staff know to tell the workshop and
@@ -69,7 +69,7 @@ assigned to any office login. Tickets, notes and history can never be deleted.
 3. **Order not in the portal** (records start May 2025): choose "Not in the system" and type the invoice
    number if known, the customer's name and contact, and the equipment.
 4. **Describe it:** a short title (up to 120 characters) and a description with no practical limit.
-5. **Set:** priority (Normal by default), due date (filled from priority), assignee (optional).
+5. **Set:** importance (Normal by default) and assignee (optional).
 6. **Attach files** (from W2).
 
 If an open ticket already covers the same item, a warning links to it. It does not block.
@@ -85,25 +85,21 @@ record. Selling prices and stock cost are never shown.
 - Assigning a New ticket moves it to In progress.
 - **Resolving needs:** a warranty decision, a short resolution note, and every fix step done, cancelled or
   declined. The screen lists whatever is missing.
-- **Reopening** a Resolved ticket needs a reason, returns it to In progress and sets a new due date.
+- **Reopening** a Resolved ticket needs a reason and returns it to In progress.
 
 ### 4.3 Warranty decision
 
 Not decided (default), **Covered**, **Not covered** or **Goodwill**. The last three need a reason. The sale and
 delivery dates sit beside the choice. Changing it later is allowed and recorded.
 
-### 4.4 Priority and due date
+### 4.4 Importance
 
-- Urgent 1, High 3, Normal 7 business days, counted Monday to Friday, Melbourne time. Public holidays are
-  not skipped.
-- Changing the priority recalculates the due date unless someone has set the date by hand.
-- **Overdue** = the due date has passed and the ticket isn't Resolved. Waiting tickets count, so nothing is
-  parked and forgotten. Staff can move the date.
+Urgent, High or Normal. It sorts every list (Urgent first, then oldest) and has no dates attached.
 
 ### 4.5 History
 
 One timeline, newest first: notes, calls and emails logged by staff (each marked Note, Call or Email), files,
-steps, and every change of status, assignee, priority, due date, decision and approval, with who and when.
+steps, and every change of status, assignee, importance, decision and approval, with who and when.
 Entries can't be edited or deleted; a correction is a new note.
 
 ## 5. Files (W2)
@@ -143,13 +139,12 @@ labour. Refund and credit amounts are shown in their own column, not added in.
 
 ## 7. Screens
 
-- **Warranty** in the main menu, with the count of my open tickets, red when any is overdue.
-- **Ticket list:** My tickets, Unassigned, Overdue, All open, Resolved. Search by ticket number, invoice,
-  customer, product or serial number. Columns: number, title, customer, item, status, priority, assignee, due.
-  Overdue first, then by due date.
+- **Warranty** in the main menu, with the count of my open tickets, red when any is urgent.
+- **Ticket list:** My tickets, Unassigned, Urgent, All open, Resolved. Search by ticket number, invoice,
+  customer, product or serial number. Search covers resolved tickets too.
 - **Ticket page:** details, decision and steps on the left, history with an "Add note" box on the right; one
   column on a phone.
-- **Dashboard:** My tickets and Overdue cards. Superadmins also see Waiting for approval.
+- **Dashboard:** My tickets, Urgent and Unassigned cards. Superadmins also see Waiting for approval.
 - **Workorder page:** a "Raise warranty ticket" button and any tickets for that order.
 - **Customer journey:** tickets appear in the timeline.
 
@@ -158,16 +153,15 @@ layout rules.
 
 ## 8. Email alerts to staff (W4)
 
-- **When:** a ticket is assigned to you by someone else; a ticket assigned to you becomes overdue (one email,
-  the next morning); a superadmin when an approval is requested.
-- **Content:** ticket number, title, due date and a link. No customer contact details.
-- **How:** Microsoft 365, from one mailbox. IT adds permission to send mail to the portal's existing
-  Microsoft app and limits it to that mailbox only.
+- **When:** a ticket is assigned to you by someone else. With W3, also a superadmin when an approval is requested.
+- **Content:** ticket number, title, importance and a link. No customer contact details.
+- **How:** Microsoft 365, from one mailbox. Exchange lets the portal's existing Microsoft app send as that
+  mailbox only (an Exchange application role, not the Entra Mail.Send permission, which would allow every mailbox).
 - **Safety:** off until switched on. The Preview never sends. A failed email never blocks saving; it is
-  recorded and retried by the daily job.
-- W1 to W3 work fully without it.
+  recorded and retried by the daily job, up to 5 times. A superadmin can see whether alerts are on and send a test.
+- Everything else works fully without it.
 
-**Needed from the owner before W4:** the mailbox to send from, and IT's approval of the permission.
+**Needed from the owner to switch it on:** a mailbox, and the steps in `docs/WARRANTY_EMAIL_SETUP.md`.
 
 ## 9. Technical design
 
@@ -177,19 +171,20 @@ only until merge, and the code must work before it is applied (menu hidden, API 
 
 | Table | Holds | Stage |
 |---|---|---|
-| `warranty_tickets` | Number, title, description, status, priority, due date (and whether set by hand), decision and reason, links to workorder and customer, typed invoice number, copied contact details, assignee, resolution, version, created / updated / resolved by and at | W1 |
+| `warranty_tickets` | Number, title, description, status, importance, decision and reason, links to workorder and customer, typed invoice number, copied contact details, assignee, resolution, created / updated / resolved by and at | W1 |
 | `warranty_ticket_items` | Ticket, link to workorder item (optional), SKU, name, condition, quantity, serial number, lot numbers, copied when added | W1 |
 | `warranty_ticket_events` | Append-only history: type, text, old and new value, user, time | W1 |
 | `warranty_ticket_files` | Ticket, SharePoint ids, name, size, type, uploaded by and at | W2 |
 | `warranty_ticket_steps` | Ticket, type, dates, technician, tracking, amount, costs, approval state, who and when | W3 |
-| `warranty_ticket_emails` | Outbox: ticket, recipient, reason, state, attempts | W4 |
+| `warranty_ticket_emails` | Alerts waiting or sent: ticket, recipient, state, attempts | W4 |
 
 - Status, priority, decision and step types are text columns with CHECK constraints.
 - Item details are copied so a later change to the order never rewrites the ticket. Deleting is never
   cascaded from orders or customers.
 - Every change writes its history entry in the same transaction.
-- **Two people editing:** each save sends the version it loaded. If someone saved in between, the save is refused
-  with "This ticket has changed, reload it". Notes always save, because they only add.
+- **Two people editing:** each save says what the fields it changes looked like when they were opened. It is refused
+  only if someone else has changed one of those same fields; their version is then shown and what was typed is kept.
+  Notes always save, because they only add.
 
 **API:** one path, `/api/warranty?resource=…` (two-part paths don't work on this Vercel setup): `list`, `ticket`,
 `find-order`, `counts`; later `upload-session`, `complete`, `file`, `step`, `approve`, `report`.
@@ -202,7 +197,7 @@ dispatch evidence keeps behaving as it does now.
 
 ## 10. Testing
 
-- Rules tested on their own: due dates across weekends, allowed status moves, what blocks resolving, and
+- Rules tested on their own: allowed status moves, two people editing, what blocks resolving, and
   approval resets.
 - Access tested for every action and every role, including workshop logins.
 - Real queries run on the dev database inside a transaction that is rolled back.
@@ -214,10 +209,9 @@ dispatch evidence keeps behaving as it does now.
 
 | Stage | Delivers | Depends on |
 |---|---|---|
-| **W1** | Tickets, order link, assignment, decision, history, list, dashboard, workorder button | — |
+| **W1 + W4** (one PR) | Tickets, order link, importance, assignment, decision, history, list, dashboard, workorder button, staff email alerts | — |
 | **W2** | Photos, videos and documents | W1 |
 | **W3** | Fix steps, approvals, costs, cost report | W1 |
-| **W4** | Email alerts | W1; W3 for approval emails; mailbox and IT approval |
 
 Each stage is its own branch and PR with a Preview, and is useful by itself. In W1, a ticket is resolved with a
 decision and a resolution note, because steps don't exist yet.

@@ -33,7 +33,6 @@ CREATE TABLE IF NOT EXISTS warranty_tickets (
   contact_email   TEXT,
   site_address    TEXT,
   assigned_to     VARCHAR(2) REFERENCES users(id) ON DELETE SET NULL,
-  version         INTEGER NOT NULL DEFAULT 1,
   created_by      VARCHAR(2),
   created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
