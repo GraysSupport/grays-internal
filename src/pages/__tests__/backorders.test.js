@@ -2,8 +2,10 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom';
 import BackordersPage from '../delivery_operations/backorders';
 import CreateWorkorderPage from '../create_workorder';
+import ActiveWorkordersPage from '../delivery_operations';
+import WorkshopPage from '../workshop';
 import BackorderTick from '../../components/BackorderTick';
-import WorkorderItemsText, { BackorderNote } from '../../components/WorkorderItemsText';
+import WorkorderItemsText, { BackorderNote, backorderNoteText, backorderSearchText } from '../../components/WorkorderItemsText';
 import RaiseBackorder from '../../components/RaiseBackorder';
 import { canRaiseBackorder, afterRowsAbove, shortfall, isBackordered, placeText, sourceText, filledText } from '../../utils/backorder';
 import { activityLine } from '../../utils/activityLine';
@@ -150,6 +152,60 @@ describe('Items on backorder in the lists', () => {
     expect(container).toHaveTextContent('Item(s) on backorder: 1 × Leg Curl');
     rerender(<BackorderNote items={[items[1]]} />);
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe('Where the backordered items are expected from', () => {
+  const from = (id, name, date, status = 'Confirmed', quantity = 1) => ({ collection_id: id, name, collection_date: date, status, quantity });
+  const item = (name, expected, owed = 1) => ({ quantity: owed, product_name: name, backorder_qty: owed, status: 'Not in Workshop', backorder_expected: expected });
+  const wyoming = from(9, 'Anytime Wyoming', '2027-01-04');
+  const LONG = 'Snap Fitness Mount Gravatt East Relocation';
+
+  test('the short note, for print too', () => {
+    const text = (...e) => backorderNoteText([item('Leg Curl', e)]);
+    expect(text(wyoming)).toBe('Item(s) on backorder (Anytime Wyoming - 4 Jan)');
+    expect(text(from(9, 'Anytime Wyoming', null))).toBe('Item(s) on backorder (Anytime Wyoming - no date yet)');
+    expect(text(from(9, 'Anytime Wyoming', '2026-12-20', 'Completed'))).toBe('Item(s) on backorder (Anytime Wyoming - arrived)');
+    expect(text(wyoming, from(3, 'Bay Gym', null))).toBe('Item(s) on backorder (Anytime Wyoming - 4 Jan, +1 more)');
+    expect(text(from(9, LONG, '2027-01-04'))).toBe('Item(s) on backorder (Snap Fitness Mount Gravatt Ea… - 4 Jan)');
+    expect(text()).toBe('Item(s) on backorder');
+    expect(backorderNoteText([])).toBe('');
+  });
+  test('several items: earliest collection first, one collection counted once', () => {
+    const items = [item('Bench', [from(3, 'Bay Gym', '2027-02-01')]), item('Leg Curl', [wyoming]), item('Rower', [wyoming])];
+    expect(backorderNoteText(items)).toBe('Item(s) on backorder (Anytime Wyoming - 4 Jan, +1 more)');
+  });
+  test('the title has the full name, date, units and what no collection has', () => {
+    render(<BackorderNote items={[item('Leg Curl', [from(9, LONG, '2027-01-04')], 3), item('Bench')]} />);
+    expect(screen.getByText(/^Item\(s\) on backorder \(Snap/)).toHaveAttribute('title', `Expected from ${LONG} - 4 Jan 2027 (1 × Leg Curl). No collection yet for 2 × Leg Curl, 1 × Bench`);
+  });
+  test('the workorder page says it per item', () => {
+    const { container } = render(<BackorderNote detail items={[item('Leg Curl', [wyoming], 1), item('Bench', undefined, 2)]} />);
+    expect(container).toHaveTextContent(/^Item\(s\) on backorder: 1 × Leg Curl \(Anytime Wyoming - 4 Jan\), 2 × Bench$/);
+    expect(screen.getByText(/Leg Curl/)).toHaveAttribute('title', 'Expected from Anytime Wyoming - 4 Jan 2027 (1 × Leg Curl)');
+    expect(screen.getByText(/Bench/)).not.toHaveAttribute('title');
+  });
+  test('search finds the shown text and the full names behind it', () => {
+    const text = backorderSearchText([item('Leg Curl', [wyoming, from(3, LONG, null)])]);
+    expect(text).toContain('Item(s) on backorder (Anytime Wyoming - 4 Jan, +1 more)');
+    expect(text).toContain(LONG);
+    expect(backorderSearchText([{ product_name: 'Bench', quantity: 1 }])).toBe('');
+  });
+  test.each([['Delivery Operations', ActiveWorkordersPage], ['Workshop', WorkshopPage]])('%s list: shown, searchable and printed', async (_, Page) => {
+    login(['sales']);
+    const wo = (id, name, items) => ({ workorder_id: id, invoice_id: String(id), customer_name: name, date_created: '2026-12-20', status: 'Work Ordered', outstanding_balance: 0, technicians: [], items });
+    const list = [wo(41, 'Iron Gym', [item('Leg Curl', [wyoming])]), wo(42, 'Bay Fitness', [{ quantity: 1, product_name: 'Bench', status: 'Not in Workshop' }])];
+    global.fetch = jest.fn(async (url) => answer(/^\/api\/workorder(\?status|$)/.test(String(url)) ? list : []));
+    render(<MemoryRouter><Page /></MemoryRouter>);
+    expect((await screen.findAllByText('Item(s) on backorder (Anytime Wyoming - 4 Jan)')).length).toBeGreaterThan(0);
+    fireEvent.change(screen.getByPlaceholderText('Search'), { target: { value: 'wyoming' } });
+    await waitFor(() => expect(screen.queryByText('Bay Fitness')).not.toBeInTheDocument());
+    expect(screen.getAllByText('Iron Gym').length).toBeGreaterThan(0);
+    const write = jest.fn();
+    const open = jest.spyOn(window, 'open').mockReturnValue({ document: { open: jest.fn(), write, close: jest.fn() } });
+    fireEvent.click(screen.getByRole('button', { name: /print/i }));
+    expect(write.mock.calls[0][0]).toContain('Item(s) on backorder (Anytime Wyoming - 4 Jan)');
+    open.mockRestore();
   });
 });
 

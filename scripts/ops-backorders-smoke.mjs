@@ -181,6 +181,54 @@ console.log('\nwho may see the list:');
   check('every connection is released', client.released === 1, client.released);
 }
 
+console.log('\nthe note on a workorder says which collection:');
+{
+  const workorder = (await import('../lib/handlers/workorder.js')).default;
+  const res = () => { const r = { code: 200, setHeader() {}, status(c) { r.code = c; return r; }, json(b) { r.body = b; return r; } }; return r; };
+  // Invoice 42 is second in line: 41 takes the January collection, so 42 waits for February.
+  const waiting = [{ workorder_items_id: 1, workorder_id: 41, sku: 'RACK', backorder_qty: 1 }, { workorder_items_id: 2, workorder_id: 42, sku: 'RACK', backorder_qty: 1 }];
+  const incoming = [['Bay Gym', 11, '2027-02-01'], ['Anytime Wyoming', 10, '2027-01-04']].map(([name, id, date]) => ({ collection_id: id, name, sku: 'RACK', quantity: 1, collection_date: date, status: 'Confirmed' }));
+  const run = async ({ id = 'BR', roles = ['sales'], query = {}, ready = true, owed = 1, fail = '' } = {}) => {
+    const sql = [];
+    const item = { workorder_items_id: 2, product_id: 'RACK', quantity: 1, status: 'Not in Workshop', ...(ready ? { backorder_qty: owed } : {}) };
+    const log = { id: 1, event_type: 'BACKORDER_ALLOCATED', notes_log: '1 × RACK came in from collection Eltham #2 Gym #9 (lot L00001) — 1 still on backorder' };
+    const client = { release() {}, query: async (text) => {
+      const t = String(text); sql.push(t);
+      const rows = (r) => ({ rows: r, rowCount: r.length });
+      if (fail && t.includes(fail)) throw new Error('lookup down');
+      if (t.includes('p62:ready')) return rows([{ ready }]);
+      if (t.includes('p62:waiting')) return rows(waiting);
+      if (t.includes('p62:incoming')) return rows(incoming);
+      if (/WITH base AS/.test(t)) return rows([{ workorder_id: 42, status: 'Work Ordered' }]);
+      if (/FROM workorder_logs l/.test(t)) return rows([log]);
+      if (/GROUP BY wo\.workorder_id/.test(t)) return rows([{ workorder_id: 42, items: [item] }]);
+      if (/wi\.item_sn, wi\.is_custom/.test(t)) return rows([item]);
+      return rows([]);
+    } };
+    const r = res();
+    await workorder({ method: 'GET', query, body: {}, headers: { 'x-user-id': id, authorization: `Bearer ${jwt.sign({ id, roles }, process.env.JWT_SECRET)}` } }, r, [], { getClient: async () => client, env: {} });
+    const wo = Array.isArray(r.body) ? r.body[0] : r.body;
+    return { code: r.code, json: JSON.stringify(r.body), item: wo.items[0], activity: wo.activity, looked: sql.some((t) => /p62:(waiting|incoming)/.test(t)), sql };
+  };
+  const quiet = async (fn) => { const e = console.error; const said = []; console.error = (...a) => said.push(a.join(' ')); try { return [await fn(), said]; } finally { console.error = e; } };
+  for (const [name, query] of [['list', {}], ['single', { id: '42' }]]) {
+    const ok = await run({ query });
+    eq(`${name}: second in line gets the second collection`, ok.item.backorder_expected, [{ collection_id: 11, name: 'Bay Gym', collection_date: '2027-02-01', status: 'Confirmed', quantity: 1 }]);
+    for (const [id, roles] of [['TE', ['technician']], ['WS', ['workshop']], ['WK', ['admin']]]) {
+      const w = await run({ query, id, roles });
+      check(`${name}: ${id} (workshop login) gets no collection name or date, still sees what is owed`, w.code === 200 && w.item.backorder_qty === 1 && !w.looked && !/Bay Gym|Wyoming|Eltham|2027|expected/.test(w.json), w.json);
+    }
+    for (const fail of ['p62:waiting', 'p62:incoming']) {
+      const [bad, said] = await quiet(() => run({ query, fail }));
+      check(`${name}: ${fail} failing leaves the workorder as it was, and is logged`, bad.code === 200 && bad.item.backorder_qty === 1 && !('backorder_expected' in bad.item) && said.some((s) => /lookup down/.test(s)), bad.json);
+    }
+    eq(`${name}: nothing owed, or before 0029 → no lookup`, [(await run({ query, owed: 0 })).looked, (await run({ query, ready: false })).looked], [false, false]);
+  }
+  check('the list sends the item id the lookup needs', (await run()).sql.some((t) => /'workorder_items_id', wi\.workorder_items_id/.test(t)));
+  eq('workshop activity keeps the units and lot, not the collection', (await run({ query: { id: '42' }, id: 'TE', roles: ['technician'] })).activity[0].notes_log, '1 × RACK came in (lot L00001) — 1 still on backorder');
+  check('other logins still see it in the activity', /Eltham/.test((await run({ query: { id: '42' } })).activity[0].notes_log));
+}
+
 console.log('\nwired in:');
 {
   const src = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');

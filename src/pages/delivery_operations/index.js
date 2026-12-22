@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import WorkorderItemsText, { BackorderNote } from '../../components/WorkorderItemsText'; // P62
+import WorkorderItemsText, { BackorderNote, backorderNoteText, backorderSearchText } from '../../components/WorkorderItemsText'; // P62
 import { SlidersHorizontal } from 'lucide-react';
 import DeliveryTabs from '../../components/DeliveryTabs';
 import { currentUserIsWorkshop, identityHeaders } from '../../utils/workshopAccess';
@@ -23,7 +23,6 @@ function formatQty(q) {
   if (Number.isInteger(n)) return String(n);
   return n.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 }
-const hasBackorder = (w) => (w.items || []).some((it) => Number(it.backorder_qty) > 0); // P62
 // Plain text for search and print (black and white), so backordered items are said in words here.
 function formatItemsFromItems(items) {
   if (!Array.isArray(items) || !items.length) return '—';
@@ -164,6 +163,7 @@ export default function ActiveWorkordersPage() {
         w.salesperson ?? '',
         w.notes ?? '',
         itemsStr,
+        backorderSearchText(w.items), // P62
       ].join(' ').toLowerCase();
       return !q || haystack.includes(q);
     });
@@ -231,7 +231,7 @@ export default function ActiveWorkordersPage() {
       },
       { key: 'techs', header: 'Technicians', get: (w) => formatTechnicians(w.technicians) },
       { key: 'target', header: 'Target', get: (w) => formatDate(w.estimated_completion) },
-      { key: 'notes', header: 'Notes', get: (w) => [hasBackorder(w) ? 'Item(s) on backorder' : '', w.notes || ''].filter(Boolean).join(' — ') || '—' }
+      { key: 'notes', header: 'Notes', get: (w) => [backorderNoteText(w.items), w.notes || ''].filter(Boolean).join(' — ') || '—' }
     ];
 
     const compactCols = [
@@ -244,7 +244,7 @@ export default function ActiveWorkordersPage() {
       { key: 'sales', header: 'Sales', get: (w) => w.salesperson ?? '—' },
       { key: 'techs', header: 'Technicians', get: (w) => formatTechnicians(w.technicians) },
       { key: 'target', header: 'Target', get: (w) => formatDate(w.estimated_completion) },
-      { key: 'notes', header: 'Notes', get: (w) => [hasBackorder(w) ? 'Item(s) on backorder' : '', w.notes || ''].filter(Boolean).join(' — ') || '—' }
+      { key: 'notes', header: 'Notes', get: (w) => [backorderNoteText(w.items), w.notes || ''].filter(Boolean).join(' — ') || '—' }
     ];
 
     const cols = (filtersActive ? compactCols : fullCols).filter((c) => !(isWorkshop && c.key === 'payment'));
@@ -528,7 +528,7 @@ export default function ActiveWorkordersPage() {
                             ) : '—'}
                           </td>
                           <td className="px-3 py-2 text-sm w-28">{formatDate(w.estimated_completion)}</td>
-                          <td className="px-3 py-2 text-sm whitespace-pre-wrap break-words w-40"><BackorderNote items={w.items} />{w.notes || (hasBackorder(w) ? null : '—')}</td>
+                          <td className="px-3 py-2 text-sm whitespace-pre-wrap break-words w-40"><BackorderNote items={w.items} />{w.notes || (backorderNoteText(w.items) ? null : '—')}</td>
                         </tr>
                       );
                     })}
