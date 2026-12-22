@@ -5,6 +5,8 @@
 --
 --   workorder_items.backorder_qty   units of this line still OWED (0 = nothing owed). Stock is only ever
 --                                   taken for quantity − backorder_qty, so cancelling gives back exactly that.
+--   workorder_items.backorder_website_qty  of those owed units, how many were already taken off the website
+--                                   (their collection was listed online before its stock was applied).
 --   workorder_items.backordered_at  when the line joined the queue (first come, first served). Kept after
 --                                   it is filled: it marks the line as one that was backordered.
 --   workorder_items.backordered_by  who ticked it.
@@ -21,13 +23,14 @@
 -- Paired rollback: 0029_backorders_down.sql.
 
 ALTER TABLE workorder_items ADD COLUMN IF NOT EXISTS backorder_qty NUMERIC NOT NULL DEFAULT 0;
+ALTER TABLE workorder_items ADD COLUMN IF NOT EXISTS backorder_website_qty NUMERIC NOT NULL DEFAULT 0;
 ALTER TABLE workorder_items ADD COLUMN IF NOT EXISTS backordered_at TIMESTAMPTZ;
 ALTER TABLE workorder_items ADD COLUMN IF NOT EXISTS backordered_by VARCHAR(2);
 
 DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'workorder_items_backorder_qty_chk') THEN
     ALTER TABLE workorder_items ADD CONSTRAINT workorder_items_backorder_qty_chk
-      CHECK (backorder_qty >= 0 AND backorder_qty <= GREATEST(quantity, 0) AND (backorder_qty = 0 OR backordered_at IS NOT NULL));
+      CHECK (backorder_website_qty >= 0 AND backorder_website_qty <= backorder_qty AND backorder_qty <= GREATEST(quantity, 0) AND (backorder_qty = 0 OR backordered_at IS NOT NULL));
   END IF;
 END $$;
 

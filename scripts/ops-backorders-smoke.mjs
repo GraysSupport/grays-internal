@@ -70,6 +70,8 @@ function fakeDb({ stock, lines, lots = [], unsent = 0, outbox = true }) {
       return rows(pick.map((l) => ({ lot_number: l.lot_number })));
     }
     if (t.includes('p62:unsent')) return rows([{ unsent }]);
+    if (t.includes('p62:claimed')) { s.claimed = Number(p[0]); return rows([]); }
+    if (t.includes('p62:listed')) return rows([{ listed: s.listed ?? 0, owed: s.lines[0]?.backorder_qty ?? 0 }]);
     if (t.includes('p62:sale-to-move')) return rows(s.sale ? [s.sale] : []);
     if (t.includes('p62:move-sale')) { s.moved = { wo: p[0], item: p[1], id: p[2] }; s.sale = null; return rows([]); }
     if (t.includes('p62:revivable')) { s.revivable = { wo: p[0], qty: Number(p[3]) }; return rows([]); }
@@ -116,8 +118,8 @@ const ON = { FEATURE_WOO_STOCK_SYNC: 'true' };
 
 {
   // Review 3: a cancelled order's unit goes straight to the next backorder — nothing is sent to the website.
-  const run = async (status, salesperson = 'BR') => {
-    const db = fakeDb({ stock: { RACK: 1 }, lines: [L(2, 42, 1, 1)] });
+  const run = async (status, salesperson = 'BR', to = 'BR') => {
+    const db = fakeDb({ stock: { RACK: 1 }, lines: [L(2, 42, 1, 1, to)] });
     db.sale = { id: 77, qty: '1', status, result: { action: 'soldout' } };
     const returned = [{ workorder_id: 41, workorder_items_id: 1, product_id: 'RACK', quantity: 1, salesperson, ecommerce: true }];
     const out = await B.allocateBackorders(db, ['RACK'], { source: 'returned', returned, env: ON });
@@ -128,6 +130,10 @@ const ON = { FEATURE_WOO_STOCK_SYNC: 'true' };
   eq('no new sale, no sync, nothing left to add back', [sent.db.outbox, sent.out.websiteWorkorderIds, sent.left], [[], [], 0]);
   eq('the cancelled order can be reopened (a closed sale to revive)', sent.db.revivable, { wo: 41, qty: 1 });
   eq('a sale that never went out goes out for the new workorder', (await run('pending')).out.websiteWorkorderIds, [42]);
+  const swap = await run('pending', 'BR', 'WB');
+  eq('an unsent ordinary sale is not turned into a website order', [swap.db.moved, swap.left, swap.db.outbox[0].needsHuman], [undefined, 1, true]);
+  const db = fakeDb({ stock: { RACK: 0 }, lines: [L(5, 45, 2, 2)] }); db.listed = 1;
+  eq('already on the website before its stock is applied → comes off when backordered', [await B.claimListedUnits(db, { workorder_id: 45, workorder_items_id: 5, product_id: 'RACK', salesperson: 'BR' }, { env: ON }), db.claimed, db.outbox.length], [1, 1, 1]);
   check('a cancelled website order warns that WooCommerce may restock it', (await run('sent', 'WB')).db.logs.some((l) => /WooCommerce puts the stock back/.test(l.note)));
 }
 

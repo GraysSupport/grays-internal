@@ -17,4 +17,5 @@ DROP INDEX IF EXISTS workorder_items_backorder_idx;
 ALTER TABLE workorder_items DROP CONSTRAINT IF EXISTS workorder_items_backorder_qty_chk;
 ALTER TABLE workorder_items DROP COLUMN IF EXISTS backordered_by;
 ALTER TABLE workorder_items DROP COLUMN IF EXISTS backordered_at;
+ALTER TABLE workorder_items DROP COLUMN IF EXISTS backorder_website_qty;
 ALTER TABLE workorder_items DROP COLUMN IF EXISTS backorder_qty;
