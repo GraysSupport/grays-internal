@@ -10,6 +10,13 @@ export function shortfall(product, quantity) {
   return Math.max(0, Math.round((num(quantity) - have) * 1000) / 1000);
 }
 
+/** The product with the stock left for a row, after the rows above it for the same product. */
+export function afterRowsAbove(product, rowsAbove) {
+  if (!product) return product;
+  const used = (rowsAbove || []).reduce((s, r) => s + (!r.is_custom && String(r.product_id) === String(product.sku) ? num(r.quantity) : 0), 0);
+  return used ? { ...product, stock: Math.max(0, num(product.stock) - used) } : product;
+}
+
 /** Send `backordered: true` only while the line is really short — a stale tick is dropped. */
 export function isBackordered(row, product) {
   return row?.backordered === true && !row.is_custom && shortfall(product, row.quantity) > 0;

@@ -49,7 +49,7 @@ export default function EditProductPage() {
       const res = await fetch(`/api/products?sku=${encodeURIComponent(sku)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(updatedForm),
+        body: JSON.stringify({ ...updatedForm, loaded_stock: product?.stock ?? null }), // P62: never overwrite a newer stock
       });
 
       const data = await parseMaybeJson(res);

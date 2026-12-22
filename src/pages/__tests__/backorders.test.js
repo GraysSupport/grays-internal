@@ -3,7 +3,7 @@ import { MemoryRouter } from 'react-router-dom';
 import BackordersPage from '../delivery_operations/backorders';
 import CreateWorkorderPage from '../create_workorder';
 import BackorderTick from '../../components/BackorderTick';
-import { shortfall, isBackordered, placeText, sourceText, filledText } from '../../utils/backorder';
+import { afterRowsAbove, shortfall, isBackordered, placeText, sourceText, filledText } from '../../utils/backorder';
 import { activityLine } from '../../utils/activityLine';
 
 // P62 (owner, 23 Dec 2026) — backordered workorder items.
@@ -135,6 +135,8 @@ describe('Create Workorder', () => {
 
 test('display rules', () => {
   expect([shortfall({ stock: -3 }, 2), shortfall({ stock: '1' }, '3'), shortfall(null, 1)]).toEqual([2, 2, 0]);
+  // two lines of one product: the first uses the one in stock, so the second is short
+  expect(shortfall(afterRowsAbove({ sku: 'RACK', stock: 1 }, [{ product_id: 'RACK', quantity: '1' }]), 1)).toBe(1);
   expect(isBackordered({ backordered: true, quantity: 1 }, { stock: 1 })).toBe(false); // stock arrived: a stale tick is dropped
   expect([1, 2, 3, 4, 11, 12, 21, 112].map(placeText)).toEqual(['1st in line', '2nd in line', '3rd in line', '4th in line', '11th in line', '12th in line', '21st in line', '112th in line']);
   expect(sourceText({ source: 'stock_edit' })).toBe('Stock update');

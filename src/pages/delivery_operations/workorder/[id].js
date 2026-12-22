@@ -15,7 +15,7 @@ import { shouldMarkEcomAutoSeen, markEcomAutoSeen } from '../../../utils/ecomAut
 import { conditionForEditRowPick, EDIT_ROW_DEFAULT_CONDITION } from '../../../utils/productCondition'; // P39
 import BackorderTick from '../../../components/BackorderTick'; // P62
 import useBackorderSummary from '../../../hooks/useBackorderSummary';
-import { isBackordered } from '../../../utils/backorder';
+import { afterRowsAbove, isBackordered } from '../../../utils/backorder';
 import { canShowToBeBookedPopup, markToBeBookedSeen } from '../../../utils/toBeBookedPopup'; // P43
 
 /**
@@ -775,13 +775,13 @@ export default function WorkorderDetailPage() {
           ...(isSuperadmin && 'selling_price' in it ? { selling_price: it.selling_price === '' ? null : (it.selling_price ?? null) } : {}),
         })),
 
-        add_items: pendingNewItems.map((it) => ({
+        add_items: pendingNewItems.map((it, i) => ({
           product_id: it.is_custom ? 'OTHER' : it.product_id,
           quantity: Number(it.quantity) || 1,
           condition: it.is_custom ? (it.condition || 'NA') : it.condition,
           technician_id: it.technician_id || null,
           status: 'Not in Workshop',
-          ...(backorderSummary.ready && isBackordered(it, products.find((p) => p.sku === it.product_id)) ? { backordered: true } : {}), // P62
+          ...(backorderSummary.ready && isBackordered(it, afterRowsAbove(products.find((p) => p.sku === it.product_id), pendingNewItems.slice(0, i))) ? { backordered: true } : {}), // P62
           item_sn: (it.item_sn == null || String(it.item_sn).trim() === '') ? null : String(it.item_sn).trim(),
 
           is_custom: !!it.is_custom,
@@ -808,6 +808,8 @@ export default function WorkorderDetailPage() {
         const msg = String(data?.error || '').trim();
         if(/insufficient\s+stock/i.test(msg)){
           toast.error(msg.replace(/^Error:\s*/, ''), {id: toastId});
+          // P62: stock moved since the page loaded — refresh it so the Backorder tick shows.
+          try { const pr = await fetch('/api/products'); if (pr.ok) { const list = await pr.json(); if (Array.isArray(list)) setProducts(list); } } catch { /* keep the old list */ }
           return;
         }
         throw new Error(msg || 'Save failed');
@@ -1187,7 +1189,7 @@ export default function WorkorderDetailPage() {
                   })}
 
                 {/* Pending new rows */}
-                {pendingNewItems.map((row) => {
+                {pendingNewItems.map((row, rowIndex) => {
                   const selected = products.find((p) => p.sku === row.product_id);
                   const isCustom = !!row.is_custom || row.product_id === 'OTHER';
 
@@ -1221,6 +1223,7 @@ export default function WorkorderDetailPage() {
                               }
                             } else {
                               setPendingField(row.tempId, 'product_id', sku);
+                              setPendingField(row.tempId, 'backordered', false); // P62
                               setPendingField(row.tempId, 'is_custom', false);
                               // P39: pre-fill the condition from the product (still editable), same
                               // rule as Create Workorder. Clearing the pick (sku '') leaves it alone.
@@ -1242,7 +1245,7 @@ export default function WorkorderDetailPage() {
                               <BackorderTick
                                 className="mt-2"
                                 row={row}
-                                product={selected}
+                                product={afterRowsAbove(selected, pendingNewItems.slice(0, rowIndex))}
                                 summary={backorderSummary}
                                 onChange={(v) => setPendingField(row.tempId, 'backordered', v)}
                               />

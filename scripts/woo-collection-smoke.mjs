@@ -442,7 +442,6 @@ console.log('API — /api/collections?resource=website | website-apply (who may)
   const src = readFileSync(new URL('../lib/handlers/collections.js', import.meta.url), 'utf8');
   const block = src.slice(src.indexOf("query.resource === 'apply-inventory'"), src.indexOf("query.resource === 'reset-inventory-apply'"));
   check('Apply Stock and Inventory never touches the website (E-D7)', block.length > 100 && !/woo|website|outbox/i.test(block
-    .replace(/websitePools: new Map\(affectedSkus\.map\(\(s\) => \[s, \[Number\(id\)\]\]\)\),/, '')
     .replace(/await syncAllocatedWorkorders\(client, filled\.websiteWorkorderIds, \{ env: deps\.env \|\| process\.env, sync: deps\.syncWebsiteStock \}\);/, '')
     .replace(/let filled = \{ allocated: \[\], websiteWorkorderIds: \[\] \};/, '')
     .replace(/\/\/ P62: [^\n]*/g, '')));

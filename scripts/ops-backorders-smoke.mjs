@@ -70,6 +70,9 @@ function fakeDb({ stock, lines, lots = [], unsent = 0, outbox = true }) {
       return rows(pick.map((l) => ({ lot_number: l.lot_number })));
     }
     if (t.includes('p62:unsent')) return rows([{ unsent }]);
+    if (t.includes('p62:sale-to-move')) return rows(s.sale ? [s.sale] : []);
+    if (t.includes('p62:move-sale')) { s.moved = { wo: p[0], item: p[1], id: p[2] }; s.sale = null; return rows([]); }
+    if (t.includes('p62:revivable')) { s.revivable = { wo: p[0], qty: Number(p[3]) }; return rows([]); }
     if (t.includes('p62:allocation')) { s.allocs.push({ item: p[0], qty: Number(p[3]), source: p[4], collection_id: p[5], lots: p[6], held: Number(p[7]) }); return rows([]); }
     if (/INSERT INTO workorder_logs/.test(t)) { s.logs.push({ wo: p[0], type: p[2], note: p[4] }); return rows([]); }
     if (/INSERT INTO woo_stock_outbox/.test(t)) { s.outbox.push({ wo: p[0], sku: p[1], qty: Number(p[2]), item: p[3], needsHuman: /needs_human/.test(t) }); return rows([]); }
@@ -96,19 +99,36 @@ const ON = { FEATURE_WOO_STOCK_SYNC: 'true' };
 }
 {
   const db = fakeDb({ stock: { RACK: 2 }, lines: [L(1, 41, 2, 2)], unsent: 2 });
-  await B.allocateBackorders(db, ['RACK'], { source: 'collection', collectionId: 9, websitePools: new Map([['RACK', [9]]]), env: ON });
+  await B.allocateBackorders(db, ['RACK'], { source: 'collection', collectionId: 9, env: ON });
   eq('not on the website yet → held back, no website change', [db.allocs[0].held, db.outbox.length], [2, 0]);
 }
 {
   const db = fakeDb({ stock: { RACK: 2 }, lines: [L(1, 41, 2, 2)], unsent: 0 });
-  const out = await B.allocateBackorders(db, ['RACK'], { source: 'collection', collectionId: 9, websitePools: new Map([['RACK', [9]]]), env: ON });
+  const out = await B.allocateBackorders(db, ['RACK'], { source: 'collection', collectionId: 9, env: ON });
   eq('already on the website → taken off as a sale', db.outbox, [{ wo: 41, sku: 'RACK', qty: 2, item: 1, needsHuman: false }]);
   eq('that workorder is synced after the commit', out.websiteWorkorderIds, [41]);
 }
 {
   const db = fakeDb({ stock: { RACK: 1 }, lines: [L(1, 41, 1, 1, 'WB')], unsent: 0 });
-  const out = await B.allocateBackorders(db, ['RACK'], { source: 'collection', collectionId: 9, websitePools: new Map([['RACK', [9]]]), env: ON });
+  const out = await B.allocateBackorders(db, ['RACK'], { source: 'collection', collectionId: 9, env: ON });
   check('a website order (WB) is handed to GS, never automatic', db.outbox.length === 1 && db.outbox[0].needsHuman && out.websiteWorkorderIds.length === 0, db.outbox);
+}
+
+{
+  // Review 3: a cancelled order's unit goes straight to the next backorder — nothing is sent to the website.
+  const run = async (status, salesperson = 'BR') => {
+    const db = fakeDb({ stock: { RACK: 1 }, lines: [L(2, 42, 1, 1)] });
+    db.sale = { id: 77, qty: '1', status, result: { action: 'soldout' } };
+    const returned = [{ workorder_id: 41, workorder_items_id: 1, product_id: 'RACK', quantity: 1, salesperson, ecommerce: true }];
+    const out = await B.allocateBackorders(db, ['RACK'], { source: 'returned', returned, env: ON });
+    return { db, out, left: returned[0].quantity };
+  };
+  const sent = await run('sent');
+  eq('its sale row moves to the new workorder', sent.db.moved, { wo: 42, item: 2, id: 77 });
+  eq('no new sale, no sync, nothing left to add back', [sent.db.outbox, sent.out.websiteWorkorderIds, sent.left], [[], [], 0]);
+  eq('the cancelled order can be reopened (a closed sale to revive)', sent.db.revivable, { wo: 41, qty: 1 });
+  eq('a sale that never went out goes out for the new workorder', (await run('pending')).out.websiteWorkorderIds, [42]);
+  check('a cancelled website order warns that WooCommerce may restock it', (await run('sent', 'WB')).db.logs.some((l) => /WooCommerce puts the stock back/.test(l.note)));
 }
 
 console.log('\nticking Backorder:');
@@ -144,6 +164,10 @@ console.log('\nwired in:');
   check('Completed is refused while units are owed (item and workorder)', (wo.match(/BACKORDER_NOT_COMPLETE/g) || []).length >= 3);
   check('collections allocate inside the apply transaction', /allocateBackorders\([\s\S]*?await client\.query\('COMMIT'\);[\s\S]*?waitlistNotified/.test(src('lib/handlers/collections.js')));
   check('a manual stock edit allocates too', /allocateBackorders\(/.test(src('lib/products.js')));
+  check('a stale product edit is refused, and only a real increase allocates', /Stock changed from/.test(src('lib/products.js')) && /if \(hasBackorders && rose\)/.test(src('lib/products.js')));
+  check('a lot cannot go on units still on backorder', /p62:lots-on-line/.test(src('lib/handlers/lots.js')) && /backorder_qty/.test(src('lib/workshopFind.js')));
+  check('deliveries and run sheets say what is on backorder', (src('lib/handlers/delivery.js').match(/ON BACKORDER/g) || []).length === 2 && /ON BACKORDER/.test(src('lib/handlers/logistics.js')));
+  check('a deadlock is retried once, never looped', ['workorder', 'collections'].every((f) => /'40P01' && !deps\.retried/.test(src(`lib/handlers/${f}.js`))));
   check('migration down refuses while units are owed', /RAISE EXCEPTION/.test(src('db/migrations/0029_backorders_down.sql')));
 }
 console.log(`\n${passed} checks passed`);
