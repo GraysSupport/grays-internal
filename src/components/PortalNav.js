@@ -39,6 +39,12 @@ export function NavList({ items = [], onLogout, onNavigate, testId, className = 
           >
             {item.dot ? <span className="inline-block w-2 h-2 rounded-full bg-black flex-shrink-0" /> : null}
             {item.label}
+            {/* W1: my open tickets; red when one is urgent. */}
+            {item.count > 0 && (
+              <span className={`ml-2 rounded-full px-2 py-0.5 text-xs font-medium ${item.alert ? 'bg-red-100 text-red-800' : 'bg-gray-100 text-gray-700'}`}>
+                {item.count}<span className="sr-only"> open{item.alert ? ', at least one urgent' : ''}</span>
+              </span>
+            )}
           </Link>
         );
       })}

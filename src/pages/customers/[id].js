@@ -31,6 +31,7 @@ const CATEGORY_STYLE = {
   lead: { dot: 'bg-amber-500', chip: 'bg-amber-100 text-amber-800', label: 'Lead' },
   workorder: { dot: 'bg-indigo-500', chip: 'bg-indigo-100 text-indigo-800', label: 'Workorder' },
   delivery: { dot: 'bg-green-600', chip: 'bg-green-100 text-green-800', label: 'Delivery' },
+  warranty: { dot: 'bg-red-600', chip: 'bg-red-100 text-red-800', label: 'Warranty' }, // W1
 };
 
 function fmtTime(ts) {
@@ -202,7 +203,7 @@ function CustomerDetailPage() {
                               <span className="text-sm font-medium text-gray-900">{e.title}</span>
                               {e.ref_id != null && (
                                 <span className="text-xs text-gray-500">
-                                  {e.ref_type === 'lead' ? `Lead #${e.ref_id}` : e.ref_type === 'workorder' ? `WO #${e.ref_id}` : `Delivery #${e.ref_id}`}
+                                  {e.ref_type === 'warranty' ? <Link className="underline" to={`/warranty/${e.ref_id}`}>Open ticket</Link> : e.ref_type === 'lead' ? `Lead #${e.ref_id}` : e.ref_type === 'workorder' ? `WO #${e.ref_id}` : `Delivery #${e.ref_id}`}
                                 </span>
                               )}
                             </div>
