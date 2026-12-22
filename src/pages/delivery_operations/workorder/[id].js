@@ -13,9 +13,11 @@ import { activityLine } from '../../../utils/activityLine'; // G25
 import WebsiteStockPanel from '../../../components/WebsiteStockPanel'; // G25 increment 2
 import { shouldMarkEcomAutoSeen, markEcomAutoSeen } from '../../../utils/ecomAutoTicked'; // GS one-time popup
 import { conditionForEditRowPick, EDIT_ROW_DEFAULT_CONDITION } from '../../../utils/productCondition'; // P39
+import { BackorderNote } from '../../../components/WorkorderItemsText'; // P62
 import BackorderTick from '../../../components/BackorderTick'; // P62
+import RaiseBackorder from '../../../components/RaiseBackorder';
 import useBackorderSummary from '../../../hooks/useBackorderSummary';
-import { afterRowsAbove, isBackordered } from '../../../utils/backorder';
+import { afterRowsAbove, canRaiseBackorder, isBackordered } from '../../../utils/backorder';
 import { canShowToBeBookedPopup, markToBeBookedSeen } from '../../../utils/toBeBookedPopup'; // P43
 
 /**
@@ -772,6 +774,8 @@ export default function WorkorderDetailPage() {
           status: it.status,
           technician_id: it.technician_id,
           item_sn: it.item_sn ?? null,
+          // P62: "it isn't actually in stock" — these units go on backorder with this save.
+          ...(Number(it.raise_backorder) > 0 && it.status === 'Not in Workshop' ? { backorder: Number(it.raise_backorder) } : {}),
           ...(isSuperadmin && 'selling_price' in it ? { selling_price: it.selling_price === '' ? null : (it.selling_price ?? null) } : {}),
         })),
 
@@ -1140,6 +1144,13 @@ export default function WorkorderDetailPage() {
                                 Backorder: {Number(it.backorder_qty)} of {Number(it.quantity)} still to come
                               </div>
                             )}
+                            {!isWorkshop && backorderSummary.ready && canRaiseBackorder(it, wo) && (
+                              <RaiseBackorder
+                                item={it}
+                                stock={products.find((p) => p.sku === it.product_id)?.stock}
+                                onChange={(n) => setItemField(it.workorder_items_id, 'raise_backorder', n)}
+                              />
+                            )}
                           </td>
 
                           {isSuperadmin && (
@@ -1390,6 +1401,8 @@ export default function WorkorderDetailPage() {
 
           <div className="rounded-xl border bg-white p-3">
             <div className="font-semibold mb-2">Notes</div>
+            {/* P62: automatic; not part of the typed notes, and gone once the stock is in. */}
+            <div className="mb-2 text-sm empty:hidden"><BackorderNote items={items} detail /></div>
             <textarea
               className={`w-full border rounded p-2 h-28 ${isWorkshop ? 'bg-gray-50' : ''}`}
               value={notes}

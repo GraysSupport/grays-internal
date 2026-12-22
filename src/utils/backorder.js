@@ -22,6 +22,13 @@ export function isBackordered(row, product) {
   return row?.backordered === true && !row.is_custom && shortfall(product, row.quantity) > 0;
 }
 
+/** May this saved item be put on backorder? (Real product, not started, not backordered before, open workorder.) */
+export function canRaiseBackorder(it, wo) {
+  const saved = (wo?.items || []).find((x) => x.workorder_items_id === it.workorder_items_id) || it;
+  return wo?.status === 'Work Ordered' && !it.is_custom && it.product_id !== 'OTHER' && !it.backordered_at
+    && it.status === 'Not in Workshop' && saved.status === 'Not in Workshop';
+}
+
 export const placeText = (n) => {
   const v = Number(n);
   const t = v % 100;

@@ -3,7 +3,9 @@ import { MemoryRouter } from 'react-router-dom';
 import BackordersPage from '../delivery_operations/backorders';
 import CreateWorkorderPage from '../create_workorder';
 import BackorderTick from '../../components/BackorderTick';
-import { afterRowsAbove, shortfall, isBackordered, placeText, sourceText, filledText } from '../../utils/backorder';
+import WorkorderItemsText, { BackorderNote } from '../../components/WorkorderItemsText';
+import RaiseBackorder from '../../components/RaiseBackorder';
+import { canRaiseBackorder, afterRowsAbove, shortfall, isBackordered, placeText, sourceText, filledText } from '../../utils/backorder';
 import { activityLine } from '../../utils/activityLine';
 
 // P62 (owner, 23 Dec 2026) — backordered workorder items.
@@ -130,6 +132,51 @@ describe('Create Workorder', () => {
   test('an in-stock product does not', async () => {
     await open(4);
     expect(screen.queryByRole('checkbox', { name: /Backorder/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('Items on backorder in the lists', () => {
+  const items = [{ quantity: '1', product_name: 'Leg Curl', condition: 'New', backorder_qty: 1, status: 'Not in Workshop' }, { quantity: 2, product_name: 'Bench', condition: 'Reco', backorder_qty: 0, status: 'Not in Workshop' }];
+  test('only the backordered item is purple, with no "[1 on backorder]" text', () => {
+    const { container } = render(<p><WorkorderItemsText items={items} /></p>);
+    expect(container).toHaveTextContent(/^1 × Leg Curl \(New\), 2 × Bench \(Reco\)$/);
+    expect(screen.getByText('1 × Leg Curl (New)')).toHaveClass('text-purple-700');
+    expect(container.querySelectorAll('.text-purple-700')).toHaveLength(1);
+  });
+  test('the automatic note shows only while something is on backorder', () => {
+    const { container, rerender } = render(<BackorderNote items={items} />);
+    expect(container).toHaveTextContent(/^Item\(s\) on backorder$/);
+    rerender(<BackorderNote items={items} detail />);
+    expect(container).toHaveTextContent('Item(s) on backorder: 1 × Leg Curl');
+    rerender(<BackorderNote items={[items[1]]} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe('Putting an existing item on backorder', () => {
+  test('ticks all units, or some of them', () => {
+    const onChange = jest.fn();
+    const { rerender } = render(<RaiseBackorder item={{ product_id: 'RACK', quantity: 3 }} stock={0} onChange={onChange} />);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Not in stock: backorder' }));
+    expect(onChange).toHaveBeenLastCalledWith(3);
+    rerender(<RaiseBackorder item={{ product_id: 'RACK', quantity: 3, raise_backorder: 3 }} stock={0} onChange={onChange} />);
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'How many RACK to backorder' }), { target: { value: '9' } });
+    expect(onChange).toHaveBeenLastCalledWith(3); // never more than the item has
+    fireEvent.click(screen.getByRole('checkbox'));
+    expect(onChange).toHaveBeenLastCalledWith(0);
+  });
+  test('not offered while there is stock', () => {
+    render(<RaiseBackorder item={{ product_id: 'RACK', quantity: 1 }} stock={2} onChange={jest.fn()} />);
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(screen.getByText(/2 more in stock/)).toBeInTheDocument();
+  });
+  test('only for an open, not-started, real product that was never backordered', () => {
+    const it0 = { workorder_items_id: 1, product_id: 'RACK', status: 'Not in Workshop' };
+    const wo = (status = 'Work Ordered', item = it0) => ({ status, items: [item] });
+    expect(canRaiseBackorder(it0, wo())).toBe(true);
+    expect(canRaiseBackorder(it0, wo('Completed'))).toBe(false);
+    expect(canRaiseBackorder(it0, wo('Work Ordered', { ...it0, status: 'In Workshop' }))).toBe(false);
+    for (const over of [{ status: 'In Workshop' }, { is_custom: true }, { product_id: 'OTHER' }, { backordered_at: 'x' }]) expect(canRaiseBackorder({ ...it0, ...over }, wo())).toBe(false);
   });
 });
 

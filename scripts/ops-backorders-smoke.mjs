@@ -148,6 +148,25 @@ console.log('\nticking Backorder:');
   check('a quantity of 0 is refused', bad[0] === 400, bad);
 }
 
+console.log('\nputting an existing item on backorder:');
+{
+  const line = { workorder_items_id: 1, product_id: 'RACK', quantity: '3', status: 'Not in Workshop', is_custom: false, backordered_at: null };
+  const run = async (stock, over = {}, n = 2, lotCount = 0) => {
+    const db = fakeDb({ stock: { RACK: stock }, lines: [L(1, 41, 3, 0)] });
+    const q = db.query;
+    db.query = async (t, p) => (String(t).includes('p62:lots-on-line') ? { rows: [{ n: lotCount }], rowCount: 1 } : q(t, p));
+    try { await B.raiseBackorder(db, { ...line, ...over }, n, { workorderId: 41, salesperson: 'BR', actorId: 'BR', env: {} }); return { ok: true, stock: db.stock.RACK, log: db.logs[0] }; }
+    catch (e) { return { status: e.status, msg: e.message }; }
+  };
+  const ok = await run(0);
+  check('two of three go on backorder; stock is not given back; it is logged', ok.ok && ok.stock === 0 && ok.log.type === 'ITEM_BACKORDERED', ok);
+  eq('refused: more than the item has, custom, in the workshop, done before, lot assigned, in stock',
+    [(await run(0, {}, 4)).status, (await run(0, { is_custom: true })).status, (await run(0, { status: 'In Workshop' })).status, (await run(0, { backordered_at: 'x' })).status, (await run(0, {}, 3, 1)).status, (await run(2)).status],
+    [400, 400, 409, 409, 409, 409]);
+  const { workshopPutViolations } = await import('../lib/workshopAccess.js');
+  eq('workshop logins cannot do it', workshopPutViolations({ items: [{ workorder_items_id: 1, backorder: 1 }] }), ['items.backorder']);
+}
+
 console.log('\nwho may see the list:');
 {
   const res = () => { const r = { code: 200, setHeader() {}, status(c) { r.code = c; return r; }, json(b) { r.body = b; return r; } }; return r; };
