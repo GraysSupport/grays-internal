@@ -13,10 +13,17 @@ function check(name, cond, detail) {
   console.log(`  ✓ ${name}`);
 }
 
-const wf = readFileSync(new URL('../.github/workflows/stacked-pr-guard.yml', import.meta.url), 'utf8');
+// P61: Git on Windows checks the workflow out with CRLF line endings (CI gets LF). Every pattern below is written
+// for LF, so read both the same way.
+const toLf = (text) => text.replace(/\r\n/g, '\n');
+const wf = toLf(readFileSync(new URL('../.github/workflows/stacked-pr-guard.yml', import.meta.url), 'utf8'));
 const runBlocks = [...wf.matchAll(/run: \|\n([\s\S]*?)(?=\n\s{0,6}-\s|\n\s{0,2}\w[\w-]*:\n|$)/g)].map((m) => m[1]);
 
-console.log('triggers and permissions');
+console.log('line endings');
+check('P61: no carriage return is left to trip the patterns below', wf.length > 0 && !wf.includes('\r'));
+check('P61: a CRLF (Windows) copy reads exactly like an LF one', toLf(wf.replace(/\n/g, '\r\n')) === wf);
+
+console.log('\ntriggers and permissions');
 check('runs on pull_request open / reopen / push / edit (base change) / close', /pull_request:\s*\n\s*types: \[opened, reopened, synchronize, edited, closed\]/.test(wf));
 check('least privilege: contents read, pull-requests + checks write only', /permissions:\s*\n\s*contents: read\s*(#.*)?\n\s*pull-requests: write\s*(#.*)?\n\s*checks: write/.test(wf) && !/\bactions: write|contents: write/.test(wf));
 check('never pull_request_target (no untrusted-code privilege)', !/pull_request_target/.test(wf));
