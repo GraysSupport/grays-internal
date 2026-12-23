@@ -29,6 +29,9 @@ import CompletedOperationsPage from './pages/delivery_operations/completed-opera
 
 import ToBeBookedDeliveriesPage from './pages/delivery_operations/to-be-booked';
 import BackordersPage from './pages/delivery_operations/backorders'; // P62
+import WarrantyListPage from './pages/warranty'; // W1
+import NewWarrantyTicketPage from './pages/warranty/new';
+import WarrantyTicketPage from './pages/warranty/[id]';
 import DeliverySchedulePage from './pages/delivery_operations/schedule';
 import TempDeliveryRunPage from './pages/delivery_operations/temp-run';
 import DeliveryQuotePage from './pages/delivery_quote'; // P37b — own side-panel item (owner, 11 Dec 2026)
@@ -162,6 +165,9 @@ function App() {
         <Route path="delivery_operations/backorders" element={<BackordersPage />} />
         <Route path="delivery_operations/schedule" element={<DeliverySchedulePage />} />
         <Route path="delivery_operations/temp-run" element={<TempDeliveryRunPage />} />
+        <Route path="/warranty" element={<WarrantyListPage />} />
+        <Route path="/warranty/new" element={<NewWarrantyTicketPage />} />
+        <Route path="/warranty/:id" element={<WarrantyTicketPage />} />
         <Route path="/delivery-quote" element={<DeliveryQuotePage />} />
         <Route path="/delivery-quote/rates" element={<DeliveryRatesPage />} />
         <Route path="delivery_operations/completed-deliveries" element={<CompletedDeliveriesPage />} />

@@ -76,7 +76,7 @@ function ok(cond, msg) {
   ok(result.events.length === 3, 'buildJourney maps all union rows');
   ok(result.events.every((e) => 'title' in e && 'detail' in e && 'event_time' in e), 'events are normalized');
   ok(result.events[0].category === 'lead' && result.events[2].category === 'delivery', 'order preserved from SQL');
-  ok(queries === 2, 'two queries run (customer + journey)');
+  ok(queries === 3, 'three queries run (customer + journey + is the warranty table there, W1)');
   ok(released === true, 'client released');
 
   // Missing customer → null

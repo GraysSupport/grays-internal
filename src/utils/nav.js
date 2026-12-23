@@ -34,6 +34,7 @@ export const NAV_KEYS = [
   'waitlist',
   'delivery',
   'delivery-quote',
+  'warranty',
   'tech-checklist',
   'lot-tracker',
   'peloton',
@@ -54,7 +55,7 @@ export const NAV_KEYS = [
  * (or a reordered effect) gets an empty nav rather than a crashed page. A session created
  * before F0b genuinely has no `roles` array, and that path is live.
  */
-export function buildNavItems({ user, roles } = {}) {
+export function buildNavItems({ user, roles, warranty } = {}) {
   const roleSet = Array.isArray(roles) ? roles : [];
   // Fall back to the legacy single `access` value so a pre-roles session still resolves its
   // primary role — same precedence as utils/auth.js getRoles().
@@ -108,6 +109,11 @@ export function buildNavItems({ user, roles } = {}) {
   // server (lib/handlers/deliveryQuote.js QUOTE_ROLES); never for workshop logins.
   if (hasAnyRole(effectiveRoles, DELIVERY_QUOTE_ROLES) && !isWorkshopLogin) {
     items.push({ key: 'delivery-quote', label: 'Delivery Quote', to: '/delivery-quote' });
+  }
+
+  // W1: warranty tickets — office logins, and only once the server says it is ready (migration 0030).
+  if (warranty?.ready && !isWorkshopLogin) {
+    items.push({ key: 'warranty', label: 'Warranty & service', to: '/warranty', count: warranty.mine || 0, alert: warranty.mine_urgent > 0 });
   }
 
   if (canUseChecklist) items.push({ key: 'tech-checklist', label: 'Tech Checklist', to: '/tech-checklist' });

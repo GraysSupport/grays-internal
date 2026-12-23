@@ -10,6 +10,7 @@ import { BeforePhotosButton } from '../../../components/BeforePhotos';
 import WorkorderCancel from '../../../components/WorkorderCancel';
 import { currentUserIsWorkshop, identityHeaders, WORKSHOP_ITEM_STATUSES } from '../../../utils/workshopAccess';
 import { activityLine } from '../../../utils/activityLine'; // G25
+import WarrantyForWorkorder from '../../../components/WarrantyForWorkorder'; // W1
 import WebsiteStockPanel from '../../../components/WebsiteStockPanel'; // G25 increment 2
 import { shouldMarkEcomAutoSeen, markEcomAutoSeen } from '../../../utils/ecomAutoTicked'; // GS one-time popup
 import { conditionForEditRowPick, EDIT_ROW_DEFAULT_CONDITION } from '../../../utils/productCondition'; // P39
@@ -932,6 +933,7 @@ export default function WorkorderDetailPage() {
           items={items}
           onChanged={async () => { await reloadWO(); await reloadActivity(); }}
         />
+        {!isWorkshop && <WarrantyForWorkorder workorderId={id} />}
         {/* Top summary */}
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-4">
           {isWorkshop ? (

@@ -5,6 +5,7 @@
   },
   "crons": [
     { "path": "/api/website-stock-cron", "schedule": "0 20 * * *" },
-    { "path": "/api/website-stock-drift", "schedule": "0 21 * * 0" }
+    { "path": "/api/website-stock-drift", "schedule": "0 21 * * 0" },
+    { "path": "/api/warranty-cron", "schedule": "30 20 * * *" }
   ]
 }
