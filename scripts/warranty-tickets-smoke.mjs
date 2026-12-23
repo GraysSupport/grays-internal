@@ -77,8 +77,9 @@ console.log('\nemail alerts to staff:');
   const on = { WARRANTY_EMAILS: 'true', MS_ALERT_MAILBOX: 'portal@example.com', MS_TENANT_ID: 't', MS_CLIENT_ID: 'c', MS_CLIENT_SECRET: 's', VERCEL_ENV: 'production' };
   eq('on only when everything is set, never on a Preview', [E.emailsOffBecause(on), ...['WARRANTY_EMAILS', 'MS_ALERT_MAILBOX', 'MS_CLIENT_SECRET'].map((k) => Boolean(E.emailsOffBecause({ ...on, [k]: '' }))), Boolean(E.emailsOffBecause({ ...on, VERCEL_ENV: 'preview' }))], ['', true, true, true, true]);
   const queued = async (o, env = on) => { const sql = []; await E.queueAssigned({ query: async (t) => { sql.push(t); return { rows: [] }; } }, { ticketId: 1, assignedTo: 'GM', userId: 'GS', env, ...o }); return sql.filter((t) => /w4:queue/.test(t)).length; };
-  eq('queued for someone else; not for yourself, nobody, or while off', [await queued({}), await queued({ userId: 'gm' }), await queued({ assignedTo: null }), await queued({}, {})], [1, 0, 0, 0]);
+  eq('queued for someone else and for yourself (owner, 23 Dec 2026); not for nobody, or while off', [await queued({}), await queued({ userId: 'gm' }), await queued({ assignedTo: null }), await queued({}, {})], [1, 1, 0, 0]);
   const mail = E.assignedEmail({ ticket_id: 7, title: 'Belt\nslips', priority: 'Urgent', to_name: 'Gray', by_name: 'Nick', contact_phone: '0400 000 000' }, { PORTAL_URL: 'https://portal.example/' });
+  check('worded for a ticket you gave yourself', E.assignedEmail({ ticket_id: 7, title: 'x', priority: 'Normal', to_name: 'Gray', by_name: 'Gray', to_user: 'GM', assigned_by: 'GM' }, {}).text.includes('You assigned warranty ticket WT-0007 to yourself.'));
   eq('subject', mail.subject, 'Urgent: WT-0007 assigned to you: Belt slips');
   check('has the link and no customer details', mail.text.includes('https://portal.example/warranty/7') && !/0400/.test(mail.text), mail.text);
   const run = async (row, sendMail) => {

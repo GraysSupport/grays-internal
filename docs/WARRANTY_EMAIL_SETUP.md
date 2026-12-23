@@ -1,6 +1,6 @@
 # Setting up warranty email alerts
 
-The portal emails a staff member when someone else assigns a warranty ticket to them. Emails go out through
+The portal emails a staff member when a warranty ticket is assigned to them, including by themselves. Emails go out through
 Microsoft 365, from one mailbox. Customers are never emailed. Until this is finished everything else works, and
 alerts show in the portal only.
 

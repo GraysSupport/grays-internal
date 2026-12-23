@@ -156,7 +156,7 @@ layout rules.
 
 ## 8. Email alerts to staff (W4)
 
-- **When:** a ticket is assigned to you by someone else. With W3, also a superadmin when an approval is requested.
+- **When:** a ticket is assigned to you, by someone else or by yourself. With W3, also a superadmin when an approval is requested.
 - **Content:** ticket number, title, importance and a link. No customer contact details.
 - **How:** Microsoft 365, from one mailbox. Exchange lets the portal's existing Microsoft app send as that
   mailbox only (an Exchange application role, not the Entra Mail.Send permission, which would allow every mailbox).
