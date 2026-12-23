@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import BackButton from '../../components/backbutton';
 import HomeButton from '../../components/homebutton';
 import { blockWorkshop } from '../../components/WorkshopBlocked';
+import WarrantyFiles from '../../components/WarrantyFiles';
 import { COVERAGE, INPUT, PRIMARY, PRIORITIES, SECONDARY, STATUSES, dateTime, deliveredText, eventText, priorityChip, shortDate, statusChip, warrantyApi } from '../../utils/warranty';
 
 const CARD = 'space-y-3 rounded-xl border bg-white p-4';
@@ -32,6 +33,14 @@ function TicketPage() {
     } catch (e) { setError(e.message); }
   }, [id]);
   useEffect(() => { load(); }, [load]);
+  // A file was added or deleted: bring in its history entry. What is being typed is kept, and a reply that is older
+  // than a save made meanwhile is ignored.
+  const refresh = useCallback(async () => {
+    try {
+      const { ticket: t } = await warrantyApi('ticket', { params: { id } });
+      if (t) setTicket((now) => (now && now.ticket_id === t.ticket_id && now.updated_at > t.updated_at ? now : t));
+    } catch { /* the file is saved; its history entry shows next time */ }
+  }, [id]);
   useEffect(() => { warrantyApi('people').then((d) => setPeople(d.people || [])).catch(() => {}); }, []);
 
   if (!ticket) {
@@ -221,6 +230,8 @@ function TicketPage() {
               ))}
               {dirty(...SERIALS) && !resolved && <button type="button" className={SECONDARY} disabled={busy} onClick={() => save(SERIALS)}>Save serial numbers</button>}
             </section>
+
+            <WarrantyFiles key={ticket.ticket_id} ticketId={ticket.ticket_id} onChanged={refresh} />
 
             <section aria-labelledby="t-decision" className={CARD}>
               <h2 id="t-decision" className="font-semibold">Warranty decision and outcome</h2>
