@@ -39,6 +39,7 @@ function fakeDb({ schema = {}, report = goodReport, problems = [], dryLines = { 
       // `rows` hold every mismatch). The fake answers with exactly the columns that query names.
       if (/FROM integration_sync_log/.test(t)) {
         if (!/p50:report-summary/.test(t)) throw new Error(`P58: the checklist must use the counts-only query: ${t.slice(0, 120)}`);
+        if (JSON.stringify(params) !== '["stock_drift_report"]') throw new Error(`P58: wrong report type asked for: ${JSON.stringify(params)}`);
         if (!report) return res([]);
         const p = report.payload || {};
         return res([{ created_at: report.created_at, status: report.status, error: null, counts: p.counts ?? null, checked_at: p.checkedAt ?? null, source: p.source ?? null }]);
@@ -143,7 +144,7 @@ console.log('P58 — counts-only drift read (owner approved 23 Dec 2026)');
   check('one drift query, and it answers the check', drift.length === 1 && k.drift_report.state === 'ok', JSON.stringify(k.drift_report));
   check('it reads counts and source only, never the whole payload',
     /payload->'counts'/.test(drift[0]) && /payload->>'source'/.test(drift[0]) && !/\bpayload\b(?!->)/.test(drift[0]), drift[0]);
-  check('same newest weekly report as before', /source = 'woocommerce'/.test(drift[0]) && /ORDER BY id DESC LIMIT 1/.test(drift[0]));
+  check('same newest weekly report as before (the fake also refuses any other event type)', /event_type = \$1/.test(drift[0]) && /source = 'woocommerce'/.test(drift[0]) && /ORDER BY id DESC LIMIT 1/.test(drift[0]));
   const text = byKey(await buildGoLiveChecklist(fakeDb({ report: { ...goodReport, payload: { source: 'live', counts: JSON.stringify(goodReport.payload.counts) } } }), { env: LIVE, now }));
   check('counts arriving as text still read', text.drift_report.state === 'ok' && /965/.test(text.drift_report.detail), text.drift_report.detail);
 }
