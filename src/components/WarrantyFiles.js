@@ -47,6 +47,7 @@ export default function WarrantyFiles({ ticketId, onChanged }) {
   const [error, setError] = useState('');
   const [viewing, setViewing] = useState(null); // the files as they were when opened, so a new upload never restarts a playing video
   const [deleting, setDeleting] = useState(null);
+  const [said, setSaid] = useState(0); // files added while this page is open, for screen readers
   const latest = useRef(0);
   const thumbsRetried = useRef(false);
   const me = currentUser();
@@ -61,7 +62,7 @@ export default function WarrantyFiles({ ticketId, onChanged }) {
   }, [ticketId]);
 
   useEffect(() => {
-    const stop = onRecorded(ticketId, () => { load(); onChanged?.(); });
+    const stop = onRecorded(ticketId, () => { setSaid((n) => n + 1); load(); onChanged?.(); });
     load();
     finishLeftovers();
     return stop;
@@ -70,12 +71,13 @@ export default function WarrantyFiles({ ticketId, onChanged }) {
   const link = useCallback((f) => warrantyApi('file-link', { params: { id: ticketId, file: f.id } }), [ticketId]);
   const openDocument = async (f) => {
     const tab = window.open('', '_blank'); // now, during the click, or the browser blocks it
-    if (tab) tab.opener = null;
+    if (!tab) { toast.error('Your browser blocked the new tab. Allow pop-ups for the portal, then try again', { duration: 9000 }); return; }
+    tab.opener = null;
     try {
       const { url } = await link(f);
       if (!/^https:\/\//i.test(url)) throw new Error('SharePoint gave no link for that file');
-      (tab || window).location.assign(url);
-    } catch (e) { tab?.close(); toast.error(e.message); }
+      tab.location.assign(url);
+    } catch (e) { tab.close(); toast.error(e.message); }
   };
   const remove = async (f) => {
     if (!window.confirm(`Delete ${f.file_name}? It goes to the SharePoint recycle bin.`)) return;
@@ -110,6 +112,7 @@ export default function WarrantyFiles({ ticketId, onChanged }) {
       {info?.problem && <p className="text-sm text-amber-800">{info.problem}.</p>}
       {info && !info.off_because && !files.length && !mine.length && <p className="text-sm text-gray-600">Nothing added yet. Up to 300 MB each.</p>}
 
+      <p role="status" className="sr-only">{said ? `${said} ${said === 1 ? 'file' : 'files'} added to this ticket` : ''}</p>
       {mine.length > 0 && <ul className="divide-y" aria-label="Uploading">{mine.map((j) => <Upload key={j.key} j={j} />)}</ul>}
 
       {media.length > 0 && (

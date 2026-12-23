@@ -30,7 +30,8 @@ const tell = (ticketId) => openPages(ticketId).forEach((r) => r.fn());
 const warn = (e) => { e.preventDefault(); e.returnValue = ''; };
 function publish(next) {
   jobs = next;
-  if (jobs.some((j) => ACTIVE.includes(j.status))) window.addEventListener('beforeunload', warn);
+  // A failed file that can be retried exists only in this tab, so leaving would lose it too.
+  if (jobs.some((j) => ACTIVE.includes(j.status) || (j.status === 'error' && j.canRetry))) window.addEventListener('beforeunload', warn);
   else window.removeEventListener('beforeunload', warn);
   watchers.forEach((fn) => fn());
 }
@@ -99,7 +100,9 @@ async function send(key) {
       item = await put(false);
     }
   } catch (e) {
-    if (e.code !== 'maybe-committed') throw e; // it probably arrived and only the reply was lost: look by name
+    // It probably arrived and only the reply was lost, or the last piece was refused: look by name. If it isn't there,
+    // Retry starts afresh (see run), so a refused file is never stuck.
+    if (e.code !== 'maybe-committed' && !(e.code === 'refused' && job()?.finalSent)) throw e;
   }
   return item?.id ? { drive_item_id: item.id } : { file_name: job().session.file_name, size: job().file.size };
 }
@@ -127,7 +130,7 @@ async function run(key) {
       forget(j.session.file_name);
       if (e.status === 400 && !j.ref.drive_item_id) Object.assign(p, { ref: null, session: null, finalSent: false, progress: 0, error: 'This file didn’t reach SharePoint. Retry sends it again' });
       else p.canRetry = false;
-    } else if (e.code === 'refused' && !j.finalSent) p.session = null; // a fresh link next time
+    } else if (e.code === 'refused') p.session = null; // a fresh link next time
     patch(key, p);
     if (!openPages(j.ticketId).length) toast.error(`${j.file.name} wasn’t added to its warranty ticket. Open the ticket to retry`, { duration: 9000 });
   }

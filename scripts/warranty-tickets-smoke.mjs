@@ -248,6 +248,19 @@ console.log('\nfiles on tickets:');
   }
 }
 
+console.log('\ndatabase connections while SharePoint is slow:');
+{
+  const { perQueryClient } = await import('../lib/warranty/files.js');
+  let out = 0; let most = 0; const seen = [];
+  const pool = async () => { out += 1; most = Math.max(most, out); return { query: async (t) => { seen.push(t); if (t === 'bad') throw new Error('x'); return { rows: [] }; }, release: () => { out -= 1; } }; };
+  const c = perQueryClient(pool);
+  await c.query('a'); const between = out;
+  await c.query('bad').catch(() => {}); const afterError = out;
+  await c.query('BEGIN'); await c.query('b'); const inside = out; await c.query('COMMIT'); const afterCommit = out;
+  await c.query('BEGIN'); c.release(); c.release();
+  eq('borrowed per query, kept only inside a transaction, always given back', [between, afterError, inside, afterCommit, out, most], [0, 0, 1, 0, 0, 1]);
+}
+
 console.log('\nsafety:');
 {
   const src = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
