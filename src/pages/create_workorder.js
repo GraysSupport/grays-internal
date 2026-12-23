@@ -698,6 +698,7 @@ function CreateWorkorderPage() {
                                 onMouseDown={() => {
                                   updateItem(index, 'product_id', 'OTHER');
                                   updateItem(index, 'is_custom', true);
+                                  updateItem(index, 'backordered', false); // P63: ticked for the product, not this
                                   if (!item.condition) updateItem(index, 'condition', 'NA'); // default NA if empty
                                   setOpenProductDropdownIdx(null);
                                   setProductSearch((s) => ({ ...s, [index]: '' }));
@@ -735,6 +736,7 @@ function CreateWorkorderPage() {
                                 updateItem(index, 'product_id', '');
                                 updateItem(index, 'custom_description', '');
                                 updateItem(index, 'custom_unit_price', '');
+                                updateItem(index, 'backordered', false);
                               }}
                             >
                               Use Catalog

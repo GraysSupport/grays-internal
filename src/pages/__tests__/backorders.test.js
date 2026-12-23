@@ -6,6 +6,7 @@ import ActiveWorkordersPage from '../delivery_operations';
 import WorkshopPage from '../workshop';
 import BackorderTick from '../../components/BackorderTick';
 import WorkorderItemsText, { BackorderNote, backorderNoteText, backorderSearchText } from '../../components/WorkorderItemsText';
+import MarkArrived from '../../components/MarkArrived';
 import RaiseBackorder from '../../components/RaiseBackorder';
 import { canRaiseBackorder, afterRowsAbove, shortfall, isBackordered, placeText, sourceText, filledText } from '../../utils/backorder';
 import { activityLine } from '../../utils/activityLine';
@@ -97,8 +98,8 @@ describe('Backorder tick', () => {
     expect(screen.getByRole('checkbox', { name: 'Backorder 2 × RACK' })).not.toBeChecked();
     expect(container).toHaveTextContent(/Only 1 in stock — it is taken now\. The next 2 to come in go to this workorder, after 2 already on backorder\./);
   });
-  test('hidden when there is enough stock, before 0029, and for custom items', () => {
-    for (const props of [{ row: { quantity: 1 } }, { summary: { ready: false } }, { row: { quantity: 3, is_custom: true } }, { product: null }]) {
+  test('hidden when there is enough stock, and before 0029', () => {
+    for (const props of [{ row: { quantity: 1 } }, { summary: { ready: false } }, { summary: { ready: false }, row: { quantity: 3, is_custom: true } }, { product: null }]) {
       const { container, unmount } = show(props);
       expect(container).toBeEmptyDOMElement();
       unmount();
@@ -175,6 +176,10 @@ describe('Where the backordered items are expected from', () => {
     const items = [item('Bench', [from(3, 'Bay Gym', '2027-02-01')]), item('Leg Curl', [wyoming]), item('Rower', [wyoming])];
     expect(backorderNoteText(items)).toBe('Item(s) on backorder (Anytime Wyoming - 4 Jan, +1 more)');
   });
+  test('an Other item is never described as waiting for a collection', () => {
+    render(<BackorderNote items={[item('Leg Curl', [wyoming]), { ...item('Custom rig'), is_custom: true }]} />);
+    expect(screen.getByText(/^Item\(s\) on backorder/).title).not.toMatch(/No collection yet/);
+  });
   test('the title has the full name, date, units and what no collection has', () => {
     render(<BackorderNote items={[item('Leg Curl', [from(9, LONG, '2027-01-04')], 3), item('Bench')]} />);
     expect(screen.getByText(/^Item\(s\) on backorder \(Snap/)).toHaveAttribute('title', `Expected from ${LONG} - 4 Jan 2027 (1 × Leg Curl). No collection yet for 2 × Leg Curl, 1 × Bench`);
@@ -232,7 +237,48 @@ describe('Putting an existing item on backorder', () => {
     expect(canRaiseBackorder(it0, wo())).toBe(true);
     expect(canRaiseBackorder(it0, wo('Completed'))).toBe(false);
     expect(canRaiseBackorder(it0, wo('Work Ordered', { ...it0, status: 'In Workshop' }))).toBe(false);
-    for (const over of [{ status: 'In Workshop' }, { is_custom: true }, { product_id: 'OTHER' }, { backordered_at: 'x' }]) expect(canRaiseBackorder({ ...it0, ...over }, wo())).toBe(false);
+    for (const over of [{ status: 'In Workshop' }, { product_id: 'OTHER' }, { backordered_at: 'x' }]) expect(canRaiseBackorder({ ...it0, ...over }, wo())).toBe(false);
+  });
+});
+
+describe('Other items on backorder (P63)', () => {
+  const other = { workorder_items_id: 5, product_id: 'OTHER', is_custom: true, product_name: 'Custom rig', quantity: 3, status: 'Not in Workshop' };
+  test('a new Other line can always be ticked, and says what happens next', () => {
+    const onChange = jest.fn();
+    const { rerender } = render(<BackorderTick row={{ is_custom: true, quantity: 1 }} summary={{ ready: true }} onChange={onChange} />);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Backorder: not here yet' }));
+    expect(onChange).toHaveBeenCalledWith(true);
+    rerender(<BackorderTick row={{ is_custom: true, quantity: 1, backordered: true }} summary={{ ready: true }} onChange={onChange} />);
+    expect(screen.getByText(/mark it as arrived on the workorder/)).toBeInTheDocument();
+    expect(isBackordered({ is_custom: true, backordered: true, quantity: 1 }, undefined)).toBe(true);
+    expect(isBackordered({ is_custom: true, quantity: 1 }, undefined)).toBe(false);
+  });
+  test('an existing one can be put on backorder, whatever the stock of the OTHER product says', () => {
+    const wo = { status: 'Work Ordered', items: [other] };
+    expect(canRaiseBackorder(other, wo)).toBe(true);
+    expect(canRaiseBackorder({ ...other, backorder_qty: 1, backordered_at: 'x' }, wo)).toBe(false);
+    expect(canRaiseBackorder({ ...other, backorder_qty: 0, backordered_at: 'x' }, wo)).toBe(true); // arrived, then ticked again
+    render(<RaiseBackorder item={other} stock={99} onChange={jest.fn()} />);
+    expect(screen.getByRole('checkbox', { name: 'Not here yet: backorder' })).toBeInTheDocument();
+  });
+  test('marking it as arrived, all or some', () => {
+    const onChange = jest.fn();
+    const { rerender } = render(<MarkArrived item={{ ...other, backorder_qty: 2 }} onChange={onChange} />);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Mark as arrived' }));
+    expect(onChange).toHaveBeenLastCalledWith(2);
+    rerender(<MarkArrived item={{ ...other, backorder_qty: 2, arrived: 2 }} onChange={onChange} />);
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'How many Custom rig arrived' }), { target: { value: '1' } });
+    expect(onChange).toHaveBeenLastCalledWith(1);
+  });
+  test('the Backorders page says it is not tracked, with no place in line', async () => {
+    login(['sales']);
+    const row = { ...LIST.waiting[1], workorder_items_id: 9, sku: 'OTHER', is_custom: true, product_name: 'Custom rig', position: null, expected: [], supplier: null };
+    global.fetch = jest.fn(async () => answer({ ready: true, waiting: [row], allocated: [{ ...LIST.allocated[0], sku: 'OTHER', is_custom: true, product_name: 'Custom rig', source: 'stock_edit', collection_id: null, lot_numbers: [] }] }));
+    page();
+    const waiting = within(await screen.findByRole('region', { name: /Waiting for stock \(1\)/ }));
+    expect(waiting.getByText('Custom rig').closest('tr')).toHaveTextContent(/Other item.*Not tracked in stock/);
+    expect(waiting.queryByText(/in line/)).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: /Came in/ })).toHaveTextContent('Marked as arrived');
   });
 });
 

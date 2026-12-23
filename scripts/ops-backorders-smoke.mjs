@@ -160,11 +160,36 @@ console.log('\nputting an existing item on backorder:');
   };
   const ok = await run(0);
   check('two of three go on backorder; stock is not given back; it is logged', ok.ok && ok.stock === 0 && ok.log.type === 'ITEM_BACKORDERED', ok);
-  eq('refused: more than the item has, custom, in the workshop, done before, lot assigned, in stock',
-    [(await run(0, {}, 4)).status, (await run(0, { is_custom: true })).status, (await run(0, { status: 'In Workshop' })).status, (await run(0, { backordered_at: 'x' })).status, (await run(0, {}, 3, 1)).status, (await run(2)).status],
-    [400, 400, 409, 409, 409, 409]);
+  eq('refused: more than the item has, in the workshop, done before, lot assigned, in stock',
+    [(await run(0, {}, 4)).status, (await run(0, { status: 'In Workshop' })).status, (await run(0, { backordered_at: 'x' })).status, (await run(0, {}, 3, 1)).status, (await run(2)).status],
+    [400, 409, 409, 409, 409]);
   const { workshopPutViolations } = await import('../lib/workshopAccess.js');
   eq('workshop logins cannot do it', workshopPutViolations({ items: [{ workorder_items_id: 1, backorder: 1 }] }), ['items.backorder']);
+}
+
+console.log('\nOther (custom) items, which have no stock (owner, 23 Dec 2026):');
+{
+  const item = { workorder_items_id: 7, product_id: 'OTHER', is_custom: true, custom_description: 'Custom rig', quantity: '2', status: 'Not in Workshop', backordered_at: null, backorder_qty: 0 };
+  const run = async (fn, over = {}) => {
+    const db = { sql: [], logs: [], query: async (t, p = []) => { db.sql.push(String(t)); if (/workorder_logs/.test(t)) db.logs.push(p); return { rows: [{ stock: 9, n: 9 }], rowCount: 1 }; } };
+    try { const out = await fn(db, { ...item, ...over }); return { out, db, touched: db.sql.some((t) => /UPDATE product\b|p62:lock-product|woo_stock_outbox|product_lots/.test(t)) }; } catch (e) { if (!e.status) throw e; return { status: e.status, msg: e.message }; }
+  };
+  const ctx = { workorderId: 41, salesperson: 'BR', actorId: 'BR', env: ON };
+  const up = await run((db, l) => B.raiseBackorder(db, l, 2, ctx));
+  check('can be put on backorder; stock, lots and the website are never touched; named in the log', up.out === 0 && !up.touched && /Custom rig/.test(up.db.logs[0][4]), up);
+  const arrive = (n, of) => (db, l) => B.markArrived(db, l, n, { ...ctx, of });
+  const got = await run(arrive(1, 2), { backorder_qty: 2, backordered_at: 'x' });
+  check('marked as arrived by hand, some at a time', got.out === 1 && !got.touched && /1 still on backorder/.test(got.db.logs[0][4]), got);
+  eq('only custom items, only what is owed', [(await run(arrive(1, 1), { is_custom: false, backorder_qty: 1 })).status, (await run(arrive(3, 2), { backorder_qty: 2 })).status, (await run(arrive(1, 0))).status], [400, 400, 409]);
+  eq('refused when the page was out of date, so one arrival is never counted twice', [(await run(arrive(2, 5), { backorder_qty: 3 })).status, (await run(arrive(2), { backorder_qty: 3 })).status], [409, 409]);
+  eq('the OTHER product is refused on a line that is not custom', (await run((db, l) => B.raiseBackorder(db, l, 1, ctx), { is_custom: false })).status, 400);
+  check('ticked by mistake as arrived: can go back on backorder', (await run((db, l) => B.raiseBackorder(db, l, 1, ctx), { backordered_at: 'x' })).out === 0);
+  const plan = B.planIncoming([{ workorder_items_id: 7, sku: 'OTHER', is_custom: true, backorder_qty: 1 }], [{ collection_id: 1, sku: 'OTHER', quantity: 5, name: 'X' }]);
+  eq('no place in line and no guessed collection', [plan[0].position, plan[0].expected], [null, []]);
+  const src = readFileSync(new URL('../lib/backorders.js', import.meta.url), 'utf8');
+  check('stock coming in is never given to a custom item', /AND wi\.backorder_qty > 0 AND NOT wi\.is_custom/.test(src));
+  const { workshopPutViolations } = await import('../lib/workshopAccess.js');
+  eq('workshop logins cannot mark arrivals', workshopPutViolations({ items: [{ workorder_items_id: 1, arrived: 1 }] }), ['items.arrived']);
 }
 
 console.log('\nwho may see the list:');

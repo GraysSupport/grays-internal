@@ -19,13 +19,14 @@ export function afterRowsAbove(product, rowsAbove) {
 
 /** Send `backordered: true` only while the line is really short — a stale tick is dropped. */
 export function isBackordered(row, product) {
-  return row?.backordered === true && !row.is_custom && shortfall(product, row.quantity) > 0;
+  if (row?.is_custom) return row.backordered === true; // P63: an Other item has no stock to compare with
+  return row?.backordered === true && shortfall(product, row.quantity) > 0;
 }
 
-/** May this saved item be put on backorder? (Real product, not started, not backordered before, open workorder.) */
+/** May this saved item be put on backorder? (Not started, open workorder; a product only once, an Other item again once it has arrived.) */
 export function canRaiseBackorder(it, wo) {
   const saved = (wo?.items || []).find((x) => x.workorder_items_id === it.workorder_items_id) || it;
-  return wo?.status === 'Work Ordered' && !it.is_custom && it.product_id !== 'OTHER' && !it.backordered_at
+  return wo?.status === 'Work Ordered' && (it.is_custom ? !(num(it.backorder_qty) > 0) : it.product_id !== 'OTHER' && !it.backordered_at)
     && it.status === 'Not in Workshop' && saved.status === 'Not in Workshop';
 }
 
@@ -37,6 +38,7 @@ export const placeText = (n) => {
 };
 
 export const sourceText = (a) => {
+  if (a.is_custom) return 'Marked as arrived';
   if (a.source === 'collection') return a.collection_name ? `Collection: ${a.collection_name}` : 'Collection (since deleted)';
   return a.source === 'stock_edit' ? 'Stock update' : 'Returned stock';
 };

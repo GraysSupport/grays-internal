@@ -16,6 +16,7 @@ import { shouldMarkEcomAutoSeen, markEcomAutoSeen } from '../../../utils/ecomAut
 import { conditionForEditRowPick, EDIT_ROW_DEFAULT_CONDITION } from '../../../utils/productCondition'; // P39
 import { BackorderNote } from '../../../components/WorkorderItemsText'; // P62
 import BackorderTick from '../../../components/BackorderTick'; // P62
+import MarkArrived from '../../../components/MarkArrived'; // P63
 import RaiseBackorder from '../../../components/RaiseBackorder';
 import useBackorderSummary from '../../../hooks/useBackorderSummary';
 import { afterRowsAbove, canRaiseBackorder, isBackordered } from '../../../utils/backorder';
@@ -776,7 +777,8 @@ export default function WorkorderDetailPage() {
           technician_id: it.technician_id,
           item_sn: it.item_sn ?? null,
           // P62: "it isn't actually in stock" — these units go on backorder with this save.
-          ...(Number(it.raise_backorder) > 0 && it.status === 'Not in Workshop' && !(Number(products.find((p) => p.sku === it.product_id)?.stock) > 0) ? { backorder: Number(it.raise_backorder) } : {}),
+          ...(Number(it.raise_backorder) > 0 && it.status === 'Not in Workshop' && (it.is_custom || !(Number(products.find((p) => p.sku === it.product_id)?.stock) > 0)) ? { backorder: Number(it.raise_backorder) } : {}),
+          ...(it.is_custom && Number(it.arrived) > 0 && it.status !== 'Canceled' ? { arrived: Number(it.arrived), arrived_of: Number(it.backorder_qty) } : {}), // P63
           ...(isSuperadmin && 'selling_price' in it ? { selling_price: it.selling_price === '' ? null : (it.selling_price ?? null) } : {}),
         })),
 
@@ -1146,6 +1148,9 @@ export default function WorkorderDetailPage() {
                                 Backorder: {Number(it.backorder_qty)} of {Number(it.quantity)} still to come
                               </div>
                             )}
+                            {!isWorkshop && it.is_custom && Number(it.backorder_qty) > 0 && wo.status === 'Work Ordered' && (
+                              <MarkArrived item={it} onChange={(n) => setItemField(it.workorder_items_id, 'arrived', n)} />
+                            )}
                             {!isWorkshop && backorderSummary.ready && canRaiseBackorder(it, wo) && (
                               <RaiseBackorder
                                 item={it}
@@ -1228,6 +1233,7 @@ export default function WorkorderDetailPage() {
                             if (sku === 'OTHER') {
                               setPendingField(row.tempId, 'product_id', 'OTHER');
                               setPendingField(row.tempId, 'is_custom', true);
+                              setPendingField(row.tempId, 'backordered', false); // P63
                               // P39 review: a code pre-filled from the previous product doesn't belong
                               // to a custom item — reset it to NA; a hand-chosen one is kept.
                               if (!row.condition || row.condition_prefilled) {
@@ -1281,6 +1287,7 @@ export default function WorkorderDetailPage() {
                               value={row.custom_unit_price || ''}
                               onChange={(e) => setPendingField(row.tempId, 'custom_unit_price', e.target.value)}
                             />
+                            <BackorderTick row={row} summary={backorderSummary} onChange={(v) => setPendingField(row.tempId, 'backordered', v)} />
                             <div className="text-xs text-gray-500">SKU: OTHER (custom item)</div>
                             <button
                               type="button"
