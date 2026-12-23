@@ -35,7 +35,14 @@ function fakeDb({ schema = {}, report = goodReport, problems = [], dryLines = { 
       if (/^(INSERT|UPDATE|DELETE|ALTER|CREATE|DROP|TRUNCATE)\b/i.test(t)) throw new Error(`the checklist must never write: ${t.slice(0, 60)}`);
       if (throwOn && new RegExp(throwOn).test(t)) { const e = new Error('relation does not exist'); e.code = '42P01'; throw e; }
       if (/p27:schema/.test(t)) return res([{ ...sch }]);
-      if (/p27:drift/.test(t)) return res(report ? [report] : []);
+      // P58: the drift report is read with the P50 counts-only query — never the whole stored payload (its
+      // `rows` hold every mismatch). The fake answers with exactly the columns that query names.
+      if (/FROM integration_sync_log/.test(t)) {
+        if (!/p50:report-summary/.test(t)) throw new Error(`P58: the checklist must use the counts-only query: ${t.slice(0, 120)}`);
+        if (!report) return res([]);
+        const p = report.payload || {};
+        return res([{ created_at: report.created_at, status: report.status, error: null, counts: p.counts ?? null, checked_at: p.checkedAt ?? null, source: p.source ?? null }]);
+      }
       if (/p27:problems/.test(t)) {
         if (!/needs_human/.test(t) || !/failed/.test(t)) throw new Error('problems query must count needs_human and failed');
         if (!sch.claimed_at && /claimed_at/.test(t)) { const e = new Error('column "claimed_at" does not exist'); e.code = '42703'; throw e; }
@@ -67,7 +74,7 @@ console.log('everything in place, live');
   check('dry run off → "Live"', k.dry_run.state === 'ok' && /live/i.test(k.dry_run.detail));
   check('ready = true, live = true', r.ready === true && r.live === true);
   check('never shows a secret or key value', !JSON.stringify(r).includes('ck_x') && !JSON.stringify(r).includes('cs_x') && !JSON.stringify(r).includes('shh') && !JSON.stringify(r).includes('example.test'));
-  check('read-only: only SELECTs ran', db.st.sql.every((s) => /^\/\* p27:[a-z-]+ \*\/ SELECT/i.test(s)), db.st.sql.join('\n'));
+  check('read-only: only SELECTs ran', db.st.sql.every((s) => /^\/\* p(27|50):[a-z-]+ \*\/ SELECT/i.test(s)), db.st.sql.join('\n'));
 }
 
 console.log('each item turns amber on its own');
@@ -128,9 +135,22 @@ console.log('code review fixes (9 Dec 2026)');
   check('m2: per-kg quantities are not rounded', /2\.5 units/.test(k.dryrun_lines.detail), k.dryrun_lines.detail);
 }
 
+console.log('P58 — counts-only drift read (owner approved 23 Dec 2026)');
+{
+  const db = fakeDb();
+  const k = byKey(await buildGoLiveChecklist(db, { env: LIVE, now }));
+  const drift = db.st.sql.filter((x) => /FROM integration_sync_log/.test(x));
+  check('one drift query, and it answers the check', drift.length === 1 && k.drift_report.state === 'ok', JSON.stringify(k.drift_report));
+  check('it reads counts and source only, never the whole payload',
+    /payload->'counts'/.test(drift[0]) && /payload->>'source'/.test(drift[0]) && !/\bpayload\b(?!->)/.test(drift[0]), drift[0]);
+  check('same newest weekly report as before', /source = 'woocommerce'/.test(drift[0]) && /ORDER BY id DESC LIMIT 1/.test(drift[0]));
+  const text = byKey(await buildGoLiveChecklist(fakeDb({ report: { ...goodReport, payload: { source: 'live', counts: JSON.stringify(goodReport.payload.counts) } } }), { env: LIVE, now }));
+  check('counts arriving as text still read', text.drift_report.state === 'ok' && /965/.test(text.drift_report.detail), text.drift_report.detail);
+}
+
 console.log('42P01 / 42703-safe (prod before a migration)');
 {
-  const r = await buildGoLiveChecklist(fakeDb({ throwOn: 'p27:drift' }), { env: LIVE, now });
+  const r = await buildGoLiveChecklist(fakeDb({ throwOn: 'p50:report-summary' }), { env: LIVE, now });
   const k = byKey(r);
   check('a failing query → that item "unknown", the rest still answered', k.drift_report.state === 'unknown' && k.sync_on.state === 'ok' && k.outbox_problems.state === 'ok');
   check('unknown → not ready', r.ready === false);
