@@ -52,7 +52,8 @@ export default function Dashboard() {
   const isWorkshop = currentUserIsWorkshop();
   // F19 incr 2a: the nav items — and every role gate that decides which ones appear — now live
   // in utils/nav.js, because the desktop sidebar and the mobile drawer both render them.
-  const navItems = useMemo(() => buildNavItems({ user, roles: getRoles() }), [user]);
+  const [warranty, setWarranty] = useState(null); // W1: ticket counts; null hides the menu item and the cards
+  const navItems = useMemo(() => buildNavItems({ user, roles: getRoles(), warranty }), [user, warranty]);
   const isSuperadmin = getRoles().some((r) => String(r).toLowerCase() === 'superadmin');
   const [navOpen, setNavOpen] = useState(false);
   // Stable identity: the drawer subscribes to Escape and to a matchMedia change with this in
@@ -137,6 +138,19 @@ export default function Dashboard() {
     setUser(parsed);
     setLoading(false);
   }, [navigate]);
+
+  useEffect(() => {
+    if (isWorkshop) return undefined;
+    let alive = true;
+    (async () => {
+      try {
+        const res = await fetch('/api/warranty?resource=counts', { headers: identityHeaders() });
+        const data = await res.json().catch(() => null);
+        if (alive && res.ok && data?.ready === true) setWarranty(data);
+      } catch { /* stays hidden */ }
+    })();
+    return () => { alive = false; };
+  }, [isWorkshop]);
 
   // P18: only a superadmin asks for the stored drift report (the server also refuses everyone else);
   // read-only, never the live website. No report, a refusal or an error simply hides the tile.
@@ -401,6 +415,9 @@ export default function Dashboard() {
               {analyticsCard('Collections This Week', shown('collections', collectionsThisWeek.length), '', officeLink(() => navigate('/delivery_operations/current-collections?when=this-week')))}
               {analyticsCard('Collections Next Week', shown('collections', collectionsNextWeek.length), '', officeLink(() => navigate('/delivery_operations/current-collections?when=next-week')))}
               {analyticsCard(`Workorders in ${today.getFullYear()}`, shown('workorder', totalWOsThisYear))}
+              {warranty && analyticsCard('My Warranty Tickets', warranty.mine, '', () => navigate('/warranty'))}
+              {warranty && analyticsCard('Urgent Warranty Tickets', warranty.urgent, warranty.urgent > 0 ? 'text-red-700' : '', () => navigate('/warranty?view=urgent'))}
+              {warranty && analyticsCard('Unassigned Warranty Tickets', warranty.unassigned, '', () => navigate('/warranty?view=unassigned'))}
             </div>
 
             {/* Chart */}
