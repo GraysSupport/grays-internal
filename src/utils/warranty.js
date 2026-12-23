@@ -25,6 +25,19 @@ export const PRIMARY = 'rounded bg-[#B50B1D] px-4 py-2 font-medium text-white ho
 export const SECONDARY = 'rounded border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 hover:bg-gray-50 disabled:opacity-50';
 export const INPUT = 'w-full rounded border bg-white p-2 font-normal';
 
+// W2: what can be attached. lib/warranty/files.js decides; the smoke pins the two lists equal.
+export const FILE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'heic', 'heif', 'webp', 'mp4', 'mov', 'm4v', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'csv', 'txt'];
+export const FILE_ACCEPT = `image/*,video/*,${FILE_EXTENSIONS.map((e) => `.${e}`).join(',')}`;
+/** Why this file can't be added, or ''. */
+export function fileProblem(file) {
+  const ext = (/\.([a-z0-9]+)$/i.exec(file.name.trim()) || [])[1]?.toLowerCase();
+  if (!FILE_EXTENSIONS.includes(ext)) return 'This type of file can’t be added. Use a photo, video, PDF, Word, Excel, CSV or text file';
+  if (file.name.trim().length > 200) return 'The file name is too long. Shorten it, then add the file again';
+  if (!file.size) return 'This file is empty';
+  if (file.size > 300 * 1024 * 1024) return 'This file is over 300 MB';
+  return '';
+}
+
 /** One request to the warranty API. Throws an Error with the server's own words (`missing` / `status` attached). */
 export async function warrantyApi(resource, { method = 'GET', params = {}, body } = {}) {
   const qs = new URLSearchParams({ resource, ...Object.fromEntries(Object.entries(params).filter(([, v]) => v != null && v !== '')) });
@@ -63,6 +76,7 @@ export function eventText(e, who = (id) => id) {
     case 'priority': return { title: `Importance: ${from} → ${to}` };
     case 'coverage': return { title: `Warranty decision: ${to}`, body: e.body };
     case 'resolution': return { title: 'Outcome', body: e.body || 'Cleared' };
+    case 'file': return { title: e.new_value ? `File added: ${e.new_value}` : `File deleted: ${e.old_value}` };
     case 'item': return { title: e.body, body: `${from} → ${to}` };
     case 'details': return { title: e.body, body: e.body === 'Description changed' ? `Was: ${from}` : `${from} → ${to}` };
     default: return { title: KIND[e.kind] || e.kind, body: e.body };

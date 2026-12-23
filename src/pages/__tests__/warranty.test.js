@@ -1,4 +1,5 @@
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import WarrantyListPage from '../warranty';
@@ -6,6 +7,7 @@ import NewTicketPage from '../warranty/new';
 import TicketPage from '../warranty/[id]';
 import WarrantyForWorkorder from '../../components/WarrantyForWorkorder';
 import { deliveredText, eventText } from '../../utils/warranty';
+import { addFiles, uploads } from '../../utils/warrantyUploads';
 import { buildNavItems } from '../../utils/nav';
 
 // W1 (owner, 23 Dec 2026) — warranty and service tickets.
@@ -38,7 +40,7 @@ function api(answers = {}) {
     const q = new URL(url, 'http://x').searchParams;
     const resource = q.get('resource');
     const key = `${opts.method || 'GET'} ${resource}`;
-    calls.push({ key, q, body: opts.body ? JSON.parse(opts.body) : undefined });
+    calls.push({ key, q, body: typeof opts.body === 'string' ? JSON.parse(opts.body) : undefined });
     const defaults = { 'GET people': { ready: true, people: PEOPLE }, 'GET order': { ready: true, order: ORDER }, 'GET ticket': { ready: true, ticket: TICKET }, 'GET counts': { ready: true, mine: 1, mine_urgent: 0, unassigned: 2, urgent: 0, open: 3 } };
     const a = answers[key] ?? defaults[key] ?? {};
     const [status, json] = Array.isArray(a) ? a : [200, a];
@@ -204,6 +206,167 @@ describe('ticket page', () => {
   });
 });
 
+describe('photos, videos and documents', () => {
+  const PENDING = 'grays.warrantyFiles.pending';
+  const SESSION = { upload_url: 'https://upload/1', chunk_bytes: 10485760, expires_at: '2999-01-01T00:00:00Z', file_name: '2026-12-23 10-00-00 belt (a1b2c3).jpg' };
+  const PHOTO = { id: 1, file_name: 'belt.jpg', size_bytes: 1000, document: false, uploaded_by: 'KM', uploaded_by_name: 'Kim', uploaded_at: '2026-12-23T01:00:00Z', thumbnail_url: 'https://thumb/1' };
+  const PDF = { id: 2, file_name: 'receipt.pdf', size_bytes: 2048, document: true, uploaded_by: 'KM', uploaded_by_name: 'Kim', uploaded_at: '2026-12-23T01:00:00Z' };
+  const file = (name, size = 4) => { const f = new File(['data'], name); if (size !== 4) Object.defineProperty(f, 'size', { value: size }); return f; };
+  const sent = { 'POST upload-session': SESSION, 'PUT null': [201, { id: 'D1' }], 'POST complete': { recorded: true } };
+  const pick = (...files) => fireEvent.change(screen.getByLabelText('Add photos, videos or documents'), { target: { files } });
+  const leaving = () => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; };
+  afterEach(() => expect(uploads().filter((j) => ['queued', 'uploading', 'recording'].includes(j.status)).map((j) => j.file.name)).toEqual([]));
+
+  test('several at once: sent straight to SharePoint, recorded, and the list and history refreshed; bad types say why', async () => {
+    api(sent);
+    at('/warranty/7');
+    await screen.findByText(/Nothing added yet/);
+    pick(file('belt.jpg'), file('page.svg'), file('receipt.pdf'));
+    expect(leaving()).toBe(true);
+    expect(await screen.findByText(/This type of file can’t be added/)).toBeInTheDocument();
+    await waitFor(() => expect(calls.filter((c) => c.key === 'POST complete')).toHaveLength(2));
+    expect(calls.filter((c) => c.key === 'POST upload-session').map((c) => [c.q.get('id'), c.body.file_name])).toEqual([['7', 'belt.jpg'], ['7', 'receipt.pdf']]);
+    expect(last('POST complete').body).toEqual({ drive_item_id: 'D1' });
+    expect(global.fetch.mock.calls.find(([u]) => u === SESSION.upload_url)[1].headers.Authorization).toBeUndefined();
+    await waitFor(() => expect(calls.filter((c) => c.key === 'GET ticket')).toHaveLength(3));
+    await waitFor(() => expect(leaving()).toBe(false));
+    expect(localStorage.getItem(PENDING)).toBe('[]');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove page.svg' }));
+    expect(screen.queryByText(/page\.svg/)).not.toBeInTheDocument();
+  });
+  test('new ticket: saved first, then its files go to it; a failure keeps the ticket and can be retried', async () => {
+    const answers = { ...sent, 'POST ticket': [201, { ticket_id: 7, ticket: TICKET }], 'POST upload-session': [502, { error: 'SharePoint isn’t answering' }] };
+    api(answers);
+    render(<StrictMode><MemoryRouter initialEntries={['/warranty/new']}><Routes><Route path="/warranty/new" element={<NewTicketPage />} /><Route path="/warranty/:id" element={<TicketPage />} /></Routes></MemoryRouter></StrictMode>);
+    pick(file('belt.jpg'), file('virus.exe'));
+    expect(screen.getByText(/It won’t be added/)).toBeInTheDocument();
+    expect(calls.some((c) => /upload/.test(c.key))).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Create ticket' }));
+    expect(await screen.findByRole('heading', { name: 'Belt slips' })).toBeInTheDocument();
+    expect(await screen.findByText('SharePoint isn’t answering')).toBeInTheDocument();
+    expect(calls.findIndex((c) => c.key === 'POST ticket')).toBeLessThan(calls.findIndex((c) => c.key === 'POST upload-session'));
+    expect(calls.filter((c) => c.key === 'POST upload-session')).toHaveLength(1);
+    answers['POST upload-session'] = SESSION;
+    fireEvent.click(screen.getByRole('button', { name: 'Retry belt.jpg' }));
+    await waitFor(() => expect(last('POST complete')).toBeTruthy());
+    await waitFor(() => expect(screen.queryByText('SharePoint isn’t answering')).not.toBeInTheDocument());
+  });
+  test('uploaded but not recorded: retry only records it, and it can’t be dropped from the list', async () => {
+    const answers = { ...sent, 'POST complete': [500, { error: 'Something went wrong' }] };
+    api(answers);
+    at('/warranty/7');
+    await screen.findByText(/Nothing added yet/);
+    pick(file('belt.jpg'));
+    const retry = await screen.findByRole('button', { name: 'Retry belt.jpg' });
+    expect(screen.queryByRole('button', { name: 'Remove belt.jpg' })).not.toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem(PENDING))).toMatchObject([{ user_id: 'GM', ticket_id: 7, file_name: SESSION.file_name, size: 4 }]);
+    answers['POST complete'] = { recorded: true };
+    fireEvent.click(retry);
+    await waitFor(() => expect(localStorage.getItem(PENDING)).toBe('[]'));
+    expect(calls.filter((c) => c.key === 'PUT null')).toHaveLength(1);
+    await screen.findByText(/Nothing added yet/);
+  });
+  test('left over from last time: recorded on the next visit, only for the person who uploaded it', async () => {
+    const entry = (user_id, file_name) => ({ user_id, ticket_id: 7, file_name, size: 4, saved_at: Date.now() });
+    localStorage.setItem(PENDING, JSON.stringify([entry('GM', 'mine.jpg'), entry('KM', 'kims.jpg'), { ...entry('GM', 'old.jpg'), saved_at: 1 }]));
+    api(sent);
+    at('/warranty/7');
+    await waitFor(() => expect(JSON.parse(localStorage.getItem(PENDING)).map((p) => p.file_name)).toEqual(['kims.jpg']));
+    expect(calls.filter((c) => c.key === 'POST complete').map((c) => c.body)).toEqual([{ file_name: 'mine.jpg', size: 4 }]);
+    await waitFor(() => expect(calls.filter((c) => c.key === 'GET ticket')).toHaveLength(2));
+  });
+  test('left over but not in SharePoint: kept for an hour in case another tab is still sending it, then forgotten', async () => {
+    const entry = (file_name, minutes) => ({ user_id: 'GM', ticket_id: 7, file_name, size: 4, saved_at: Date.now() - minutes * 60000 });
+    localStorage.setItem(PENDING, JSON.stringify([entry('new.jpg', 1), entry('old.jpg', 90)]));
+    api({ 'POST complete': [400, { error: 'That file did not reach SharePoint' }] });
+    at('/warranty/7');
+    await waitFor(() => expect(calls.filter((c) => c.key === 'POST complete')).toHaveLength(2));
+    await waitFor(() => expect(JSON.parse(localStorage.getItem(PENDING)).map((p) => p.file_name)).toEqual(['new.jpg']));
+  });
+  test('the last reply was lost and the link is gone: recorded by name, never sent twice', async () => {
+    api(sent);
+    at('/warranty/7');
+    await screen.findByText(/Nothing added yet/);
+    const plain = global.fetch;
+    let puts = 0;
+    global.fetch = jest.fn((url, o) => {
+      if (url !== SESSION.upload_url) return plain(url, o);
+      if (o.method === 'PUT') { puts += 1; return Promise.reject(new TypeError('Failed to fetch')); }
+      return Promise.resolve({ ok: false, status: 404, json: async () => ({}) });
+    });
+    pick(file('belt.jpg'));
+    await waitFor(() => expect(last('POST complete')?.body).toEqual({ file_name: SESSION.file_name, size: 4 }));
+    expect(puts).toBe(1);
+    await waitFor(() => expect(uploads().some((j) => j.ticketId === 7 && j.status !== 'error')).toBe(false));
+  });
+  test('someone else signs in on the same tab: the file is not recorded under their name', async () => {
+    let finish;
+    api({ ...sent, 'GET ticket': { ready: true, ticket: { ...TICKET, ticket_id: 8 } } }); // its own ticket: this upload stays unfinished
+    at('/warranty/8');
+    await screen.findByText(/Nothing added yet/);
+    const plain = global.fetch;
+    global.fetch = jest.fn((url, o) => (o?.method === 'PUT' ? new Promise((r) => { finish = () => r({ ok: true, status: 201, json: async () => ({ id: 'D1' }) }); }) : plain(url, o)));
+    pick(file('belt.jpg'));
+    await waitFor(() => expect(finish).toBeTruthy());
+    login(['staff'], 'KM');
+    await act(async () => { finish(); });
+    await waitFor(() => expect(uploads().find((j) => j.file.name === 'belt.jpg').error).toMatch(/signed out/));
+    expect(last('POST complete')).toBeUndefined();
+    expect(JSON.parse(localStorage.getItem(PENDING))[0].user_id).toBe('GM');
+  });
+  test('cancelling stops the upload; one that fails while its page is closed is announced', async () => {
+    api(sent);
+    const { unmount } = at('/warranty/7');
+    await screen.findByText(/Nothing added yet/);
+    const plain = global.fetch;
+    const big = { ...SESSION, chunk_bytes: 2 };
+    global.fetch = jest.fn((url, o) => {
+      if (o?.method === 'PUT') return new Promise((_, no) => { o.signal.addEventListener('abort', () => no(new Error('aborted'))); });
+      if (/upload-session/.test(url)) return Promise.resolve({ ok: true, status: 200, json: async () => big });
+      return plain(url, o);
+    });
+    pick(file('wrong.jpg'));
+    await waitFor(() => expect(global.fetch.mock.calls.some(([, o]) => o?.method === 'PUT')).toBe(true));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel wrong.jpg' }));
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(SESSION.upload_url, { method: 'DELETE' }));
+    expect(uploads().some((j) => j.file.name === 'wrong.jpg')).toBe(false);
+    unmount();
+    global.fetch = plain;
+    api({ 'POST upload-session': [502, { error: 'down' }] });
+    addFiles(7, [file('away.jpg')]);
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/away\.jpg wasn’t added/), expect.anything()));
+  });
+  test('photos open in the viewer, documents in a new tab; only a superadmin sees Delete', async () => {
+    login(['superadmin'], 'GS');
+    api({ 'GET files': { ready: true, off_because: '', can_delete: true, files: [PHOTO, PDF] }, 'GET file-link': { kind: 'document', url: 'https://dl/2' }, 'DELETE file': { deleted: true } });
+    const tab = { location: { assign: jest.fn() }, close: jest.fn(), opener: window };
+    window.open = jest.fn(() => tab);
+    window.confirm = jest.fn(() => true);
+    at('/warranty/7');
+    fireEvent.click(await screen.findByRole('button', { name: /^receipt\.pdf/ }));
+    await waitFor(() => expect(tab.location.assign).toHaveBeenCalledWith('https://dl/2'));
+    expect([tab.opener, last('GET file-link').q.get('id'), last('GET file-link').q.get('file')]).toEqual([null, '7', '2']);
+    fireEvent.click(screen.getByRole('button', { name: 'View belt.jpg' }));
+    expect(await screen.findByRole('dialog', { name: 'belt.jpg' })).toHaveTextContent('1 of 1'); // the document is not in it
+    fireEvent.click(screen.getByRole('button', { name: 'Close photo' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete belt.jpg' }));
+    await waitFor(() => expect(last('DELETE file').q.get('file')).toBe('1'));
+    expect(window.confirm).toHaveBeenCalled();
+    await waitFor(() => expect(calls.filter((c) => c.key === 'GET ticket')).toHaveLength(2));
+  });
+  test('not ready or not connected: says so, and the ticket still works', async () => {
+    api({ 'GET files': { ready: true, off_because: 'SharePoint isn’t connected to the portal, so files can’t be added', files: [PHOTO], can_delete: false } });
+    const { unmount } = at('/warranty/7');
+    expect(await screen.findByText(/SharePoint isn’t connected/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Add photos, videos or documents')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Delete/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Mark as resolved' })).toBeEnabled();
+    unmount();
+    at('/warranty/new');
+    expect(await screen.findByText(/You can still create the ticket/)).toBeInTheDocument();
+  });
+});
+
 test('workorder page: tickets and a Raise button, hidden until the server is ready', async () => {
   api({ 'GET for-workorder': { ready: false } });
   const { container, unmount } = render(<MemoryRouter><WarrantyForWorkorder workorderId={41} /></MemoryRouter>);
@@ -227,5 +390,6 @@ test('wording', () => {
   expect(deliveredText([])).toBe('Not delivered yet');
   expect(deliveredText([{ status: 'Delivery Completed', delivery_date: '2026-10-20' }, { status: 'Delivery Completed', delivery_date: '2026-11-02' }, { status: 'To Be Booked' }])).toBe('Delivered 20 Oct 2026 and 2 Nov 2026');
   expect(eventText({ kind: 'assigned', new_value: 'KM' }, () => 'Kim').title).toBe('Assigned to Kim');
+  expect([eventText({ kind: 'file', new_value: 'a.pdf' }).title, eventText({ kind: 'file', old_value: 'a.pdf' }).title]).toEqual(['File added: a.pdf', 'File deleted: a.pdf']);
   expect(eventText({ kind: 'priority', old_value: 'Normal', new_value: 'Urgent' }).title).toBe('Importance: Normal → Urgent');
 });

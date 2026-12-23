@@ -1,6 +1,6 @@
 # Warranty tickets: design spec
 
-**Date:** 23 Dec 2026 · **Status:** approved 23 Dec 2026 with changes (no due dates; email alerts built now); W1 + W4 built, W2 and W3 to come · **Backlog rows:** W1 to W4
+**Date:** 23 Dec 2026 · **Status:** approved 23 Dec 2026 with changes (no due dates; email alerts built now); W1 + W4 and W2 built, W3 to come · **Backlog rows:** W1 to W4
 **Branch:** `feat/ops-w1-warranty-tickets` (from `main`, separate from backorders PR #188)
 
 ## 1. Purpose
@@ -112,7 +112,10 @@ Entries can't be edited or deleted; a correction is a new note.
   `<existing evidence folder>/Warranty tickets/WT-0001 - <invoice>`. No new settings or permissions.
 - **Creating with files:** the ticket is saved first, then files upload with progress. A failed file can be
   retried and never loses the ticket.
-- Photos and videos open in the existing viewer. Documents open in SharePoint.
+- Uploads carry on while the user moves around the portal; closing or reloading the tab warns.
+- Photos and videos open in the existing viewer. Documents open in a new tab from a short-lived Microsoft link, so
+  staff don't need a SharePoint login. Nothing uploaded is served from the portal's own address.
+- A resolved ticket still takes files. Adding and deleting are both in the history.
 
 ## 6. Fix steps and approvals (W3)
 
@@ -174,7 +177,8 @@ only until merge, and the code must work before it is applied (menu hidden, API 
 | `warranty_tickets` | Number, title, description, status, importance, decision and reason, links to workorder and customer, typed invoice number, copied contact details, assignee, resolution, created / updated / resolved by and at | W1 |
 | `warranty_ticket_items` | Ticket, link to workorder item (optional), SKU, name, condition, quantity, serial number, lot numbers, copied when added | W1 |
 | `warranty_ticket_events` | Append-only history: type, text, old and new value, user, time | W1 |
-| `warranty_ticket_files` | Ticket, SharePoint ids, name, size, type, uploaded by and at | W2 |
+| `warranty_ticket_files` | Ticket, SharePoint ids, name, size, type, uploaded and deleted by and at | W2 |
+| `warranty_ticket_folders` | Each ticket's SharePoint folder id, so a later invoice change never splits it | W2 |
 | `warranty_ticket_steps` | Ticket, type, dates, technician, tracking, amount, costs, approval state, who and when | W3 |
 | `warranty_ticket_emails` | Alerts waiting or sent: ticket, recipient, state, attempts | W4 |
 

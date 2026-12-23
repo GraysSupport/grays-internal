@@ -4,7 +4,10 @@ import toast from 'react-hot-toast';
 import BackButton from '../../components/backbutton';
 import HomeButton from '../../components/homebutton';
 import { blockWorkshop } from '../../components/WorkshopBlocked';
-import { INPUT, PRIMARY, PRIORITIES, SECONDARY, deliveredText, shortDate, warrantyApi } from '../../utils/warranty';
+import { FileButton } from '../../components/WarrantyFiles';
+import { formatBytes } from '../../utils/dispatchEvidence';
+import { addFiles } from '../../utils/warrantyUploads';
+import { INPUT, PRIMARY, PRIORITIES, SECONDARY, deliveredText, fileProblem, shortDate, warrantyApi } from '../../utils/warranty';
 
 const newKey = () => (window.crypto?.randomUUID ? window.crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 const blankItem = () => ({ name: '', quantity: 1, serial_number: '' });
@@ -55,10 +58,13 @@ function NewTicketPage() {
   const [typed, setTyped] = useState([blankItem()]);
   const [form, setForm] = useState({ title: '', description: '', priority: 'Normal', assigned_to: '', invoice_ref: '', ...NO_CONTACT });
   const [people, setPeople] = useState([]);
+  const [files, setFiles] = useState([]); // sent once the ticket is saved
+  const [filesOff, setFilesOff] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
+  useEffect(() => { warrantyApi('files').then((d) => setFilesOff(d.off_because || '')).catch(() => {}); }, []);
   useEffect(() => { warrantyApi('people').then((d) => setPeople(d.people || [])).catch(() => {}); }, []);
 
   const pickOrder = useCallback(async (workorderId) => {
@@ -101,6 +107,8 @@ function NewTicketPage() {
       });
       if (existing) toast('This ticket was already created a moment ago. Check it has your latest details', { duration: 9000 });
       else toast.success(`${ticket?.number || 'Ticket'} created`);
+      // The ticket is safe now. Its files upload from here on, shown (with Retry) on the ticket page.
+      addFiles(ticketId, files.filter((f) => !fileProblem(f)));
       navigate(`/warranty/${ticketId}`, { replace: true });
     } catch (err) {
       setError(err.message);
@@ -212,6 +220,26 @@ function NewTicketPage() {
               <label className={label}>Email<input className={INPUT} value={form.contact_email} onChange={set('contact_email')} /></label>
               <label className={label}>Where the equipment is<input className={INPUT} value={form.site_address} onChange={set('site_address')} /></label>
             </div>
+          </section>
+
+          <section aria-labelledby="w-files" className={card}>
+            <h2 id="w-files" className="font-semibold">4. Photos, videos and documents</h2>
+            {filesOff ? <p className="text-sm text-gray-600">{filesOff}. You can still create the ticket.</p> : (
+              <>
+                <p className="text-sm text-gray-600">Up to 300 MB each. They upload after the ticket is created.</p>
+                {files.length > 0 && <ul className="divide-y text-sm" aria-label="Files to add">
+                  {files.map((f, i) => (
+                    <li key={i} className="flex items-center justify-between gap-2 py-2">
+                      <span className="min-w-0 break-words">{f.name} <span className="text-gray-600">({formatBytes(f.size)})</span>
+                        {fileProblem(f) && <span className="block text-red-700">{fileProblem(f)}. It won’t be added.</span>}
+                      </span>
+                      <button type="button" aria-label={`Remove ${f.name}`} className={SECONDARY} disabled={saving} onClick={() => setFiles((l) => l.filter((x) => x !== f))}>Remove</button>
+                    </li>
+                  ))}
+                </ul>}
+                <FileButton disabled={saving} onPick={(picked) => setFiles((l) => [...l, ...picked])} />
+              </>
+            )}
           </section>
 
           {error && <p role="alert" className="rounded border border-red-300 bg-white p-3 text-red-700">{error}</p>}
