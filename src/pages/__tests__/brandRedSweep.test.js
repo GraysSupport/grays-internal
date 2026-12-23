@@ -15,6 +15,7 @@ import WaitlistPage from '../waitlist/index';
 import CreateWaitlistPage from '../waitlist/create';
 import CreateWorkorderPage from '../create_workorder';
 import Leads from '../leads';
+import CollectionDetailPage from '../delivery_operations/collections/[id]';
 
 jest.mock('react-hot-toast', () => {
   const t = Object.assign(jest.fn(), { success: jest.fn(), error: jest.fn(), loading: jest.fn(() => 'id'), dismiss: jest.fn() });
@@ -67,6 +68,45 @@ test('settings: Change Password (and the hidden Podium connect button is red too
   const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'settings.js'), 'utf8');
   expect(src).not.toMatch(/\bbg-blue-500\b/);
   expect((src.match(/bg-\[#B50B1D\]/g) || []).length).toBeGreaterThanOrEqual(2);
+});
+
+// P54 (owner approved 23 Dec 2026): the last darker-blue buttons outside the hidden Podium inbox.
+test('collection page: Add Item', async () => {
+  login();
+  const collection = { id: 134, name: 'Test Gym', status: 'Confirmed', collection_date: '2027-01-11', inventory_applied_at: null };
+  global.fetch = jest.fn(async (url) => ({
+    ok: true, status: 200, headers: { get: () => 'application/json' },
+    json: async () => (String(url).includes('/api/collections?id=134') ? { collection, items: [], extraction_factors: {} } : []),
+  }));
+  inRouter(<CollectionDetailPage />, '/collections/134', '/collections/:id');
+  const add = await screen.findByRole('button', { name: /add item/i });
+  expectRed(add);
+  expect(add.className).not.toMatch(/blue/);
+});
+
+test('settings: Reconnect Podium account is a Brand Red outline when Podium is switched on, absent when it is off', async () => {
+  const before = process.env.REACT_APP_FEATURE_PODIUM;
+  login();
+  global.fetch = jest.fn(async () => ({
+    ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => ({ connected: true, scopes: [] }),
+  }));
+  try {
+    delete process.env.REACT_APP_FEATURE_PODIUM;
+    const off = inRouter(<Settings />);
+    await screen.findByRole('button', { name: /change password/i });
+    expect(screen.queryByRole('button', { name: /reconnect podium/i })).toBeNull();
+    off.unmount();
+    process.env.REACT_APP_FEATURE_PODIUM = 'true';
+    inRouter(<Settings />);
+    const btn = await screen.findByRole('button', { name: /reconnect podium/i });
+    const classes = new Set(btn.className.split(/\s+/));
+    expect(classes.has('border-[#B50B1D]')).toBe(true);
+    expect(classes.has('text-[#B50B1D]')).toBe(true);
+    expect(btn.className).not.toMatch(/blue/);
+  } finally {
+    if (before === undefined) delete process.env.REACT_APP_FEATURE_PODIUM;
+    else process.env.REACT_APP_FEATURE_PODIUM = before;
+  }
 });
 
 test('customers list: + Add Customer', async () => {

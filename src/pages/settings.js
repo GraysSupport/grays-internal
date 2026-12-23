@@ -270,7 +270,7 @@ export default function Settings() {
                   type="button"
                   onClick={connectPodium}
                   disabled={connecting}
-                  className="w-full border border-blue-500 text-blue-600 py-2 rounded hover:bg-blue-50 disabled:opacity-60"
+                  className="w-full border border-[#B50B1D] text-[#B50B1D] py-2 rounded hover:bg-red-50 disabled:opacity-60"
                 >
                   {connecting ? 'Redirecting…' : 'Reconnect Podium account'}
                 </button>
