@@ -33,10 +33,11 @@ site and nothing else. This adds one more thing: sending as one mailbox.
    ```powershell
    New-ServicePrincipal -AppId "<Application ID>" -ObjectId "<Object ID>" -DisplayName "Grays Portal"
    ```
-4. Create a limit that contains only the alerts mailbox (use its main address):
+4. Create a limit that contains only the alerts mailbox. This uses the mailbox's own ID, because Microsoft advises against
+   filtering by address (it can match a second address too):
 
    ```powershell
-   New-ManagementScope -Name "Grays Portal alerts mailbox" -RecipientRestrictionFilter "PrimarySmtpAddress -eq '<mailbox address>'"
+   New-ManagementScope -Name "Grays Portal alerts mailbox" -RecipientRestrictionFilter "ExchangeGuid -eq '$((Get-Mailbox '<mailbox address>').ExchangeGuid)'"
    ```
 5. Allow sending, inside that limit:
 
@@ -84,4 +85,5 @@ redeploy Production, because Vercel only picks up new settings on a new deployme
 - Preview copies of the portal never send email.
 
 Microsoft's instructions, checked 23 Dec 2026:
+https://learn.microsoft.com/en-us/powershell/exchange/recipientfilter-properties
 https://learn.microsoft.com/en-us/exchange/permissions-exo/application-rbac
