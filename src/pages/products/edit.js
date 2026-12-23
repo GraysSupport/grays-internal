@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
+import { filledText } from '../../utils/backorder'; // P62
 import BackButton from '../../components/backbutton';
 import HomeButton from '../../components/homebutton';
 import ProductForm from '../../components/productform';
@@ -48,7 +49,7 @@ export default function EditProductPage() {
       const res = await fetch(`/api/products?sku=${encodeURIComponent(sku)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(updatedForm),
+        body: JSON.stringify({ ...updatedForm, loaded_stock: product?.stock ?? null }), // P62: never overwrite a newer stock
       });
 
       const data = await parseMaybeJson(res);
@@ -60,6 +61,8 @@ export default function EditProductPage() {
       }
 
       toast.success('Product updated!');
+      const filled = filledText(data?.backordersFilled); // P62
+      if (filled) toast.success(filled, { duration: 10000 });
       navigate('/products');
     } catch (err) {
       toast.error(err.message, { id: toastId });

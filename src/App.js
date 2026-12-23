@@ -28,6 +28,7 @@ import WorkorderDetailPage from './pages/delivery_operations/workorder/[id]';
 import CompletedOperationsPage from './pages/delivery_operations/completed-operations';
 
 import ToBeBookedDeliveriesPage from './pages/delivery_operations/to-be-booked';
+import BackordersPage from './pages/delivery_operations/backorders'; // P62
 import WarrantyListPage from './pages/warranty'; // W1
 import NewWarrantyTicketPage from './pages/warranty/new';
 import WarrantyTicketPage from './pages/warranty/[id]';
@@ -161,6 +162,7 @@ function App() {
         <Route path="/delivery_operations/completed-operations" element={<CompletedOperationsPage />} />
 
         <Route path="delivery_operations/to-be-booked" element={<ToBeBookedDeliveriesPage />} />
+        <Route path="delivery_operations/backorders" element={<BackordersPage />} />
         <Route path="delivery_operations/schedule" element={<DeliverySchedulePage />} />
         <Route path="delivery_operations/temp-run" element={<TempDeliveryRunPage />} />
         <Route path="/warranty" element={<WarrantyListPage />} />

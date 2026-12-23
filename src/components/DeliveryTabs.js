@@ -17,6 +17,7 @@ export default function DeliveryTabs({ className = '' }) {
 
   const isActive = {
     current: path === '/delivery_operations',
+    backorders: path.startsWith('/delivery_operations/backorders'),
     toBeBooked: path.startsWith('/delivery_operations/to-be-booked'),
     schedule: path.startsWith('/delivery_operations/schedule'),
     tempRun: path.startsWith('/delivery_operations/temp-run'),
@@ -54,6 +55,15 @@ export default function DeliveryTabs({ className = '' }) {
           >
             Current Operations
           </Link>
+
+          {/* P62: items sold before they're in stock, and where they are coming from */}
+          {!isWorkshop && <Link
+            to="/delivery_operations/backorders"
+            className={tabCls(isActive.backorders)}
+            aria-current={isActive.backorders ? 'page' : undefined}
+          >
+            Backorders
+          </Link>}
 
           <Link
             to="/delivery_operations/to-be-booked"

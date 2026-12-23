@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import toast from 'react-hot-toast';
+import WorkorderItemsText, { BackorderNote, backorderNoteText, backorderSearchText } from '../../components/WorkorderItemsText'; // P62
 import { SlidersHorizontal } from 'lucide-react';
 // G17: identify the kiosk so the server leaves balances + customer contact out of the list.
 import { identityHeaders } from '../../utils/workshopAccess';
@@ -20,6 +21,7 @@ function formatQty(q) {
   if (Number.isInteger(n)) return String(n);
   return n.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 }
+// Plain text for search and print (black and white), so backordered items are said in words here.
 function formatItemsFromItems(items) {
   if (!Array.isArray(items) || !items.length) return '—';
   return items
@@ -27,7 +29,8 @@ function formatItemsFromItems(items) {
       const qty = formatQty(it.quantity);
       const name = it.product_name || it.product_id || '';
       const cond = it.condition || '';
-      return `${qty} × ${name}${cond ? ` (${cond})` : ''}`;
+      const owed = Number(it.backorder_qty) || 0;
+      return `${qty} × ${name}${cond ? ` (${cond})` : ''}${owed > 0 ? ` [${formatQty(owed)} on backorder]` : ''}`;
     })
     .join(', ');
 }
@@ -169,6 +172,7 @@ export default function WorkshopPage() {
         w.salesperson ?? '',
         w.notes ?? '',
         itemsStr,
+        backorderSearchText(w.items), // P62
       ].join(' ').toLowerCase();
       return !q || haystack.includes(q);
     });
@@ -223,7 +227,7 @@ export default function WorkshopPage() {
       { key: 'sales', header: 'Sales', get: (w) => w.salesperson ?? '—' },
       { key: 'techs', header: 'Technicians', get: (w) => formatTechnicians(w.technicians) },
       { key: 'target', header: 'Target', get: (w) => formatDate(w.estimated_completion) },
-      { key: 'notes', header: 'Notes', get: (w) => w.notes || '—' },
+      { key: 'notes', header: 'Notes', get: (w) => [backorderNoteText(w.items), w.notes || ''].filter(Boolean).join(' — ') || '—' },
     ];
 
     const PRINT_SEVERITY_BG = {
@@ -432,7 +436,6 @@ export default function WorkshopPage() {
                       <tr><td colSpan={10} className="px-3 py-6 text-center text-sm">No active work orders.</td></tr>
                     )}
                     {!loading && filtered.map((w) => {
-                      const itemsStr = formatItemsFromItems(w.items);
                       const isImportant = !!w.important_flag;
                       const severityKey = getDueSeverity(w.estimated_completion, today);
                       const severityRowCls = severityKey ? SEVERITY[severityKey].rowCls : 'bg-white';
@@ -459,7 +462,7 @@ export default function WorkshopPage() {
                           <td className="px-3 py-2 text-sm w-36">{w.customer_name ?? '—'}</td>
                           <td className="px-3 py-2 text-sm w-28">{w.delivery_suburb ?? '—'}</td>
                           <td className="px-3 py-2 text-sm w-20">{w.delivery_state ?? '—'}</td>
-                          <td className="px-3 py-2 text-sm whitespace-pre-wrap break-words">{itemsStr}</td>
+                          <td className="px-3 py-2 text-sm whitespace-pre-wrap break-words"><WorkorderItemsText items={w.items} /></td>
                           <td className="px-3 py-2 text-sm w-20">{w.salesperson ?? '—'}</td>
                           <td className="px-3 py-2 text-sm w-28">
                             {(w.technicians && w.technicians.length) ? (
@@ -484,7 +487,7 @@ export default function WorkshopPage() {
                           <td className={`px-3 py-2 text-sm w-28 font-medium ${severityKey ? SEVERITY[severityKey].text : ''}`}>
                             {formatDate(w.estimated_completion)}
                           </td>
-                          <td className="px-3 py-2 text-sm whitespace-pre-wrap break-words w-40">{w.notes || '—'}</td>
+                          <td className="px-3 py-2 text-sm whitespace-pre-wrap break-words w-40"><BackorderNote items={w.items} />{w.notes || (backorderNoteText(w.items) ? null : '—')}</td>
                         </tr>
                       );
                     })}

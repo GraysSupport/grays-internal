@@ -14,6 +14,11 @@ import WarrantyForWorkorder from '../../../components/WarrantyForWorkorder'; // 
 import WebsiteStockPanel from '../../../components/WebsiteStockPanel'; // G25 increment 2
 import { shouldMarkEcomAutoSeen, markEcomAutoSeen } from '../../../utils/ecomAutoTicked'; // GS one-time popup
 import { conditionForEditRowPick, EDIT_ROW_DEFAULT_CONDITION } from '../../../utils/productCondition'; // P39
+import { BackorderNote } from '../../../components/WorkorderItemsText'; // P62
+import BackorderTick from '../../../components/BackorderTick'; // P62
+import RaiseBackorder from '../../../components/RaiseBackorder';
+import useBackorderSummary from '../../../hooks/useBackorderSummary';
+import { afterRowsAbove, canRaiseBackorder, isBackordered } from '../../../utils/backorder';
 import { canShowToBeBookedPopup, markToBeBookedSeen } from '../../../utils/toBeBookedPopup'; // P43
 
 /**
@@ -403,6 +408,7 @@ export default function WorkorderDetailPage() {
   // money, and may only change item status (never Canceled) and serials. The server enforces the
   // same rules (lib/workshopAccess.js); this decides what to show.
   const isWorkshop = useMemo(() => currentUserIsWorkshop(), []) || user?.email === 'workshop@graysfitness.com.au';
+  const backorderSummary = useBackorderSummary(!isWorkshop); // P62
 
   const userId = useMemo(() => {
     try {
@@ -769,15 +775,18 @@ export default function WorkorderDetailPage() {
           status: it.status,
           technician_id: it.technician_id,
           item_sn: it.item_sn ?? null,
+          // P62: "it isn't actually in stock" — these units go on backorder with this save.
+          ...(Number(it.raise_backorder) > 0 && it.status === 'Not in Workshop' && !(Number(products.find((p) => p.sku === it.product_id)?.stock) > 0) ? { backorder: Number(it.raise_backorder) } : {}),
           ...(isSuperadmin && 'selling_price' in it ? { selling_price: it.selling_price === '' ? null : (it.selling_price ?? null) } : {}),
         })),
 
-        add_items: pendingNewItems.map((it) => ({
+        add_items: pendingNewItems.map((it, i) => ({
           product_id: it.is_custom ? 'OTHER' : it.product_id,
           quantity: Number(it.quantity) || 1,
           condition: it.is_custom ? (it.condition || 'NA') : it.condition,
           technician_id: it.technician_id || null,
           status: 'Not in Workshop',
+          ...(backorderSummary.ready && isBackordered(it, afterRowsAbove(products.find((p) => p.sku === it.product_id), pendingNewItems.slice(0, i))) ? { backordered: true } : {}), // P62
           item_sn: (it.item_sn == null || String(it.item_sn).trim() === '') ? null : String(it.item_sn).trim(),
 
           is_custom: !!it.is_custom,
@@ -804,6 +813,8 @@ export default function WorkorderDetailPage() {
         const msg = String(data?.error || '').trim();
         if(/insufficient\s+stock/i.test(msg)){
           toast.error(msg.replace(/^Error:\s*/, ''), {id: toastId});
+          // P62: stock moved since the page loaded — refresh it so the Backorder tick shows.
+          try { const pr = await fetch('/api/products'); if (pr.ok) { const list = await pr.json(); if (Array.isArray(list)) setProducts(list); } } catch { /* keep the old list */ }
           return;
         }
         throw new Error(msg || 'Save failed');
@@ -1126,9 +1137,22 @@ export default function WorkorderDetailPage() {
                               onChange={(e) => setItemField(it.workorder_items_id, 'status', e.target.value)}
                             >
                               {(isWorkshop ? WORKSHOP_ITEM_STATUSES : [...WORKSHOP_ITEM_STATUSES, 'Canceled']).map((s) => (
-                                <option key={s}>{s}</option>
+                                <option key={s} disabled={s === 'Completed' && Number(it.backorder_qty) > 0}>{s}</option>
                               ))}
                             </select>
+                            {/* P62: units not in stock yet; the server refuses Completed until they arrive. */}
+                            {Number(it.backorder_qty) > 0 && (
+                              <div className="mt-1 rounded border border-amber-300 bg-amber-50 px-2 py-1 text-xs text-amber-800">
+                                Backorder: {Number(it.backorder_qty)} of {Number(it.quantity)} still to come
+                              </div>
+                            )}
+                            {!isWorkshop && backorderSummary.ready && canRaiseBackorder(it, wo) && (
+                              <RaiseBackorder
+                                item={it}
+                                stock={products.find((p) => p.sku === it.product_id)?.stock}
+                                onChange={(n) => setItemField(it.workorder_items_id, 'raise_backorder', n)}
+                              />
+                            )}
                           </td>
 
                           {isSuperadmin && (
@@ -1178,7 +1202,7 @@ export default function WorkorderDetailPage() {
                   })}
 
                 {/* Pending new rows */}
-                {pendingNewItems.map((row) => {
+                {pendingNewItems.map((row, rowIndex) => {
                   const selected = products.find((p) => p.sku === row.product_id);
                   const isCustom = !!row.is_custom || row.product_id === 'OTHER';
 
@@ -1212,6 +1236,7 @@ export default function WorkorderDetailPage() {
                               }
                             } else {
                               setPendingField(row.tempId, 'product_id', sku);
+                              setPendingField(row.tempId, 'backordered', false); // P62
                               setPendingField(row.tempId, 'is_custom', false);
                               // P39: pre-fill the condition from the product (still editable), same
                               // rule as Create Workorder. Clearing the pick (sku '') leaves it alone.
@@ -1227,7 +1252,18 @@ export default function WorkorderDetailPage() {
 
                       <td className="px-4 py-3 text-sm text-gray-700">
                         {!isCustom ? (
-                          selected ? selected.name : <span className="text-gray-600">—</span>
+                          selected ? (
+                            <>
+                              {selected.name}
+                              <BackorderTick
+                                className="mt-2"
+                                row={row}
+                                product={afterRowsAbove(selected, pendingNewItems.slice(0, rowIndex))}
+                                summary={backorderSummary}
+                                onChange={(v) => setPendingField(row.tempId, 'backordered', v)}
+                              />
+                            </>
+                          ) : <span className="text-gray-600">—</span>
                         ) : (
                           <div className="space-y-2">
                             <input
@@ -1367,6 +1403,8 @@ export default function WorkorderDetailPage() {
 
           <div className="rounded-xl border bg-white p-3">
             <div className="font-semibold mb-2">Notes</div>
+            {/* P62: automatic; not part of the typed notes, and gone once the stock is in. */}
+            <div className="mb-2 text-sm empty:hidden"><BackorderNote items={items} detail /></div>
             <textarea
               className={`w-full border rounded p-2 h-28 ${isWorkshop ? 'bg-gray-50' : ''}`}
               value={notes}

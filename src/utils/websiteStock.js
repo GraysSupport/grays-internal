@@ -16,6 +16,8 @@ export function websiteRowLabel(row) {
   // G25e1: a cancelled item's add-back (kind 'increase').
   if (row?.kind === 'increase') {
     const back = res.action === 'restock' ? `, back on sale (${res.was_sold ? 'was Sold' : 'was sold out'})` : '';
+    // P62: the item was put on backorder; the unit sold before was never there, so nothing is added back.
+    if (res.action === 'not_in_stock') return { text: 'Put on backorder — the earlier website update stands', tone: 'muted' };
     switch (row.status) {
       case 'sent': return { text: `Added back: ${arrow}${back}`, tone: 'ok' };
       case 'dry_run': return { text: `Dry run — would add ${Number(row.qty)} back (${arrow})${back} — add it back by hand`, tone: 'muted' };

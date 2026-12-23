@@ -2,6 +2,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
+import { filledText } from '../../../utils/backorder'; // P62
 import BackButton from '../../../components/backbutton';
 import HomeButton from '../../../components/homebutton';
 import CreateProductModal from '../../../components/CreateProductModal';
@@ -690,6 +691,9 @@ function CollectionDetailPage() {
 
                     if (data?.alreadyApplied) toast.success('Already applied (no changes made)', { id: toastId });
                     else toast.success('Stock & cost updates applied', { id: toastId });
+                    // P62: say which workorders the units went to.
+                    const filled = filledText(data?.backordersFilled);
+                    if (filled) toast.success(filled, { duration: 10000 });
 
                     await fetchAll();
                   } catch (err) {

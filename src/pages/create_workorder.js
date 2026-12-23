@@ -6,6 +6,9 @@ import HomeButton from '../components/homebutton';
 import CreateCustomerModal from '../components/CreateCustomerModal';
 import { blockWorkshop } from '../components/WorkshopBlocked';
 import usePlaceSearch, { suburbOptions, useListKeyboard, placeListNote, postcodeForSave } from '../hooks/usePlaceSearch'; // owner, 11 Dec 2026: postcode → suburb + state; P41 suburb search + saved postcode
+import BackorderTick from '../components/BackorderTick'; // P62
+import useBackorderSummary from '../hooks/useBackorderSummary';
+import { afterRowsAbove, isBackordered } from '../utils/backorder';
 import { conditionForPickedProduct } from '../utils/productCondition'; // P34
 
 const DELIVERY_STATES = ['VIC', 'NSW', 'ACT', 'TAS', 'QLD', 'WA', 'SA', 'NT'];
@@ -75,6 +78,7 @@ function CreateWorkorderPage() {
   const postcodeKeys = useListKeyboard(postcodeOpen ? postcodeOptions.length : 0, (i) => pickSuburb(postcodeOptions[i]), () => setPostcodeOpen(false));
   const suburbKeys = useListKeyboard(suburbOpen ? suburbMatches.length : 0, (i) => pickSuburb(suburbMatches[i]), () => setSuburbOpen(false));
   const suburbNote = placeListNote({ suburb: form.delivery_suburb, picked: placePicked, search: suburbSearch, options: suburbMatches });
+  const backorderSummary = useBackorderSummary(); // P62
   const [users, setUsers] = useState([]);
   const [technicians, setTechnicians] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -230,8 +234,10 @@ function CreateWorkorderPage() {
       // Normalize and keep rows that have content OR are explicitly custom
       const cleanedItems = form.items
         // P34: condition_prefilled is screen-only state — never sent.
-        .map(({ condition_prefilled: _prefilled, ...it }) => ({
+        // P62: the Backorder tick is sent only while the line is really short of stock.
+        .map(({ condition_prefilled: _prefilled, backordered: _ticked, ...it }, i) => ({
           ...it,
+          ...(backorderSummary.ready && isBackordered({ ...it, backordered: _ticked }, afterRowsAbove(productBySku.get(String(it.product_id)), form.items.slice(0, i))) ? { backordered: true } : {}),
           quantity: it.quantity === '' ? null : Number(it.quantity),
         }))
         .filter((it) => {
@@ -288,6 +294,8 @@ function CreateWorkorderPage() {
         const msg = String(data?.error || '').trim();
         if (/insufficient\s+stock/i.test(msg)) {
           toast.error(msg.replace(/^Error:\s*/, ''), { id: toastId });
+          // P62: stock moved since the page loaded — refresh it so the Backorder tick shows on that line.
+          try { const r = await fetch('/api/products'); if (r.ok) setProducts(ensureArray(await r.json())); } catch { /* keep the old list */ }
           return;
         }
         throw new Error(msg || 'Creation failed');
@@ -669,6 +677,7 @@ function CreateWorkorderPage() {
                                   className="cursor-pointer px-2 py-1 hover:bg-gray-100"
                                   onMouseDown={() => {
                                     updateItem(index, 'product_id', p.sku);
+                                    updateItem(index, 'backordered', false); // P62: a tick belongs to the product it was made for
                                     updateItem(index, 'is_custom', false);
                                     // P34: pre-fill the line's condition from the product (still editable);
                                     // a product with no condition leaves the line as it was.
@@ -809,6 +818,13 @@ function CreateWorkorderPage() {
                         </div>
                       )}
                     </div>
+                    <BackorderTick
+                      className="md:col-span-5"
+                      row={item}
+                      product={afterRowsAbove(selectedProduct, form.items.slice(0, index))}
+                      summary={backorderSummary}
+                      onChange={(v) => updateItem(index, 'backordered', v)}
+                    />
                   </div>
                 );
               })}
