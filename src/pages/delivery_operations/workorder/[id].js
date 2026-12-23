@@ -778,7 +778,7 @@ export default function WorkorderDetailPage() {
           item_sn: it.item_sn ?? null,
           // P62: "it isn't actually in stock" — these units go on backorder with this save.
           ...(Number(it.raise_backorder) > 0 && it.status === 'Not in Workshop' && (it.is_custom || !(Number(products.find((p) => p.sku === it.product_id)?.stock) > 0)) ? { backorder: Number(it.raise_backorder) } : {}),
-          ...(it.is_custom && Number(it.arrived) > 0 && it.status !== 'Canceled' ? { arrived: Number(it.arrived) } : {}), // P63
+          ...(it.is_custom && Number(it.arrived) > 0 && it.status !== 'Canceled' ? { arrived: Number(it.arrived), arrived_of: Number(it.backorder_qty) } : {}), // P63
           ...(isSuperadmin && 'selling_price' in it ? { selling_price: it.selling_price === '' ? null : (it.selling_price ?? null) } : {}),
         })),
 

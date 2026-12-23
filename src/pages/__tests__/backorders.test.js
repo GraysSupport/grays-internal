@@ -176,6 +176,10 @@ describe('Where the backordered items are expected from', () => {
     const items = [item('Bench', [from(3, 'Bay Gym', '2027-02-01')]), item('Leg Curl', [wyoming]), item('Rower', [wyoming])];
     expect(backorderNoteText(items)).toBe('Item(s) on backorder (Anytime Wyoming - 4 Jan, +1 more)');
   });
+  test('an Other item is never described as waiting for a collection', () => {
+    render(<BackorderNote items={[item('Leg Curl', [wyoming]), { ...item('Custom rig'), is_custom: true }]} />);
+    expect(screen.getByText(/^Item\(s\) on backorder/).title).not.toMatch(/No collection yet/);
+  });
   test('the title has the full name, date, units and what no collection has', () => {
     render(<BackorderNote items={[item('Leg Curl', [from(9, LONG, '2027-01-04')], 3), item('Bench')]} />);
     expect(screen.getByText(/^Item\(s\) on backorder \(Snap/)).toHaveAttribute('title', `Expected from ${LONG} - 4 Jan 2027 (1 × Leg Curl). No collection yet for 2 × Leg Curl, 1 × Bench`);

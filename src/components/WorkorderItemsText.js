@@ -63,6 +63,7 @@ function sourceTitle(waiting) {
   const sources = sourcesOf(waiting);
   if (!sources.length) return undefined;
   const missing = waiting
+    .filter((it) => !it.is_custom) // P63: no collection ever brings an Other item
     .map((it) => [it, Math.round((owedOn(it) - (it.backorder_expected || []).reduce((s, e) => s + Number(e.quantity), 0)) * 1000) / 1000])
     .filter(([, n]) => n > 0)
     .map(([it, n]) => `${formatQty(n)} × ${itemName(it)}`);

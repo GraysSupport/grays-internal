@@ -177,9 +177,12 @@ console.log('\nOther (custom) items, which have no stock (owner, 23 Dec 2026):')
   const ctx = { workorderId: 41, salesperson: 'BR', actorId: 'BR', env: ON };
   const up = await run((db, l) => B.raiseBackorder(db, l, 2, ctx));
   check('can be put on backorder; stock, lots and the website are never touched; named in the log', up.out === 0 && !up.touched && /Custom rig/.test(up.db.logs[0][4]), up);
-  const got = await run((db, l) => B.markArrived(db, l, 1, ctx), { backorder_qty: 2, backordered_at: 'x' });
+  const arrive = (n, of) => (db, l) => B.markArrived(db, l, n, { ...ctx, of });
+  const got = await run(arrive(1, 2), { backorder_qty: 2, backordered_at: 'x' });
   check('marked as arrived by hand, some at a time', got.out === 1 && !got.touched && /1 still on backorder/.test(got.db.logs[0][4]), got);
-  eq('only custom items, only what is owed', [(await run((db, l) => B.markArrived(db, l, 1, ctx), { is_custom: false, backorder_qty: 1 })).status, (await run((db, l) => B.markArrived(db, l, 3, ctx), { backorder_qty: 2 })).status, (await run((db, l) => B.markArrived(db, l, 1, ctx))).status], [400, 400, 409]);
+  eq('only custom items, only what is owed', [(await run(arrive(1, 1), { is_custom: false, backorder_qty: 1 })).status, (await run(arrive(3, 2), { backorder_qty: 2 })).status, (await run(arrive(1, 0))).status], [400, 400, 409]);
+  eq('refused when the page was out of date, so one arrival is never counted twice', [(await run(arrive(2, 5), { backorder_qty: 3 })).status, (await run(arrive(2), { backorder_qty: 3 })).status], [409, 409]);
+  eq('the OTHER product is refused on a line that is not custom', (await run((db, l) => B.raiseBackorder(db, l, 1, ctx), { is_custom: false })).status, 400);
   check('ticked by mistake as arrived: can go back on backorder', (await run((db, l) => B.raiseBackorder(db, l, 1, ctx), { backordered_at: 'x' })).out === 0);
   const plan = B.planIncoming([{ workorder_items_id: 7, sku: 'OTHER', is_custom: true, backorder_qty: 1 }], [{ collection_id: 1, sku: 'OTHER', quantity: 5, name: 'X' }]);
   eq('no place in line and no guessed collection', [plan[0].position, plan[0].expected], [null, []]);
