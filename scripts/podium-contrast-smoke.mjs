@@ -282,6 +282,18 @@ export function unresolvedTokens(src) {
   )];
 }
 
+/**
+ * P54: blue BUTTON surfaces — a dark blue fill carrying white text (hover included), or a dark blue
+ * outline with blue text. A blue fill on its own (the Lot Tracker timeline dot) is a data colour, not a button.
+ */
+export function blueButtonsIn(src) {
+  const stripped = stripAside(src);
+  return styleChunks(stripped)
+    .filter(({ text }) => (/\bbg-blue-[5-9]00\b/.test(text) && /\btext-white\b/.test(text))
+      || (/\bborder-blue-[4-9]00\b/.test(text) && /\btext-blue-[4-9]00\b/.test(text)))
+    .map(({ text, index }) => `line ${stripped.slice(0, index).split('\n').length}: ${text.trim()}`);
+}
+
 /** Uses of a grey text token that fails AA on every surface this page paints. */
 export function failingGreysIn(src) {
   const stripped = stripAside(src);
@@ -580,6 +592,20 @@ function main() {
     {
       const blue = sources.reduce((n, [, src]) => n + (src.match(/\bbg-blue-500\b/g) || []).length, 0);
       check('P45: no bg-blue-500 surface left in src (count 0)', blue === 0, `found ${blue}`);
+    }
+    // P54 (owner approved 23 Dec 2026): no darker-blue button either, outside the hidden Podium inbox.
+    {
+      check('P54: the scanner sees a blue fill with white text', blueButtonsIn("className='bg-blue-600 text-white'").length === 1);
+      check('P54: … a hover-only blue fill', blueButtonsIn("className='text-white hover:bg-blue-700'").length === 1);
+      check('P54: … and a blue outline', blueButtonsIn("className='border border-blue-500 text-blue-600'").length === 1);
+      check('P54: … but not a data dot (no text) or a pale blue badge',
+        blueButtonsIn("x={'bg-blue-600'} y={'bg-blue-100 text-blue-800 border border-blue-200'}").length === 0);
+      const inbox = rel(INBOX);
+      const found = sources.flatMap(([name, src]) => blueButtonsIn(src).map((b) => ({ name, b })));
+      const outside = found.filter((x) => x.name !== inbox).map((x) => `${x.name}: ${x.b}`);
+      check('P54: no blue primary or blue outline button outside inbox.js (Brand Red only)',
+        outside.length === 0, `\n    ${outside.join('\n    ')}`);
+      check('P54: … and the scan really runs (the excluded inbox still has some)', found.some((x) => x.name === inbox));
     }
 
     // ANCESTOR SURFACES — pinned by source, because failingPairs provably cannot reach them:

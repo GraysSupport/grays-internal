@@ -487,7 +487,7 @@ function CollectionDetailPage() {
                 <button
                   onClick={addItem}
                   type="button"
-                  className="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700"
+                  className="bg-[#B50B1D] text-white px-4 py-2 rounded hover:bg-[#8f0917]"
                 >
                   Add Item (local)
                 </button>
