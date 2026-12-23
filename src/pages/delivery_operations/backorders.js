@@ -16,6 +16,8 @@ function fmtDate(iso) {
 }
 
 function ComingFrom({ row }) {
+  // P63: nothing tells the portal when an Other item comes in.
+  if (row.is_custom) return <span className="text-gray-700">Not tracked in stock. Mark it as arrived on the workorder when it comes in.</span>;
   const covered = row.expected.reduce((s, e) => s + e.quantity, 0);
   const missing = Math.round((row.backorder_qty - covered) * 1000) / 1000;
   return (
@@ -47,7 +49,7 @@ const WoLink = ({ row }) => (
 const Item = ({ row }) => (
   <>
     <div className="font-medium">{row.product_name}</div>
-    <div className="font-mono text-gray-600">{row.sku}</div>
+    <div className="font-mono text-gray-600">{row.is_custom ? 'Other item' : row.sku}</div>
   </>
 );
 const TH = 'p-3 text-left font-semibold';
@@ -74,7 +76,7 @@ function BackordersPage() {
   const match = useMemo(() => {
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     return (r) => {
-      const text = `${r.sku} ${r.product_name} ${r.invoice_id} ${r.customer_name || ''} ${r.salesperson} ${r.collection_name || ''} ${(r.expected || []).map((e) => e.name).join(' ')} ${(r.lot_numbers || []).join(' ')}`.toLowerCase();
+      const text = `${r.is_custom ? 'other item' : r.sku} ${r.product_name} ${r.invoice_id} ${r.customer_name || ''} ${r.salesperson} ${r.collection_name || ''} ${(r.expected || []).map((e) => e.name).join(' ')} ${(r.lot_numbers || []).join(' ')}`.toLowerCase();
       return words.every((w) => text.includes(w));
     };
   }, [query]);
@@ -125,7 +127,7 @@ function BackordersPage() {
                           <td className={TD}>{r.backorder_qty} of {r.quantity}</td>
                           <td className={TD}><ComingFrom row={r} /></td>
                           <td className={TD}><WoLink row={r} /></td>
-                          <td className={`${TD} whitespace-nowrap`}><div className="font-medium">{placeText(r.position)}</div><div className="text-gray-600">{fmtDate(r.backordered_at)}{r.backordered_by ? ` by ${r.backordered_by}` : ''}</div></td>
+                          <td className={`${TD} whitespace-nowrap`}>{r.position && <div className="font-medium">{placeText(r.position)}</div>}<div className="text-gray-600">{fmtDate(r.backordered_at)}{r.backordered_by ? ` by ${r.backordered_by}` : ''}</div></td>
                         </tr>
                       ))}
                     </tbody>
