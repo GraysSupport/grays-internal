@@ -283,16 +283,18 @@ export function unresolvedTokens(src) {
 }
 
 /**
- * P54: blue BUTTON surfaces — a dark blue fill carrying white text (hover included), or a dark blue
- * outline with blue text. A blue fill on its own (the Lot Tracker timeline dot) is a data colour, not a button.
+ * P54: every dark blue fill or border token (hover/disabled forms included). Deliberately token-level, not
+ * paired with a text colour: a template literal's `${ok ? 'bg-blue-600' : …}` branch and its static `text-white`
+ * are separate chunks, so a pairing rule would miss the portal's usual enabled/disabled button (review I2).
  */
-export function blueButtonsIn(src) {
+export function darkBluesIn(src) {
   const stripped = stripAside(src);
-  return styleChunks(stripped)
-    .filter(({ text }) => (/\bbg-blue-[5-9]00\b/.test(text) && /\btext-white\b/.test(text))
-      || (/\bborder-blue-[4-9]00\b/.test(text) && /\btext-blue-[4-9]00\b/.test(text)))
-    .map(({ text, index }) => `line ${stripped.slice(0, index).split('\n').length}: ${text.trim()}`);
+  return [...stripped.matchAll(/\b(?:bg|border)-blue-(?:[4-9]00|950)\b/g)]
+    .map((m) => `line ${stripped.slice(0, m.index).split('\n').length}: ${m[0]}`);
 }
+
+/** P54: dark blues that are data colours, not buttons — file → exact count, so none can be added quietly. */
+const DATA_BLUES = { 'src/pages/lot-tracker.js': 1 }; // the "workorder" dot on the lot timeline
 
 /** Uses of a grey text token that fails AA on every surface this page paints. */
 export function failingGreysIn(src) {
@@ -595,17 +597,18 @@ function main() {
     }
     // P54 (owner approved 23 Dec 2026): no darker-blue button either, outside the hidden Podium inbox.
     {
-      check('P54: the scanner sees a blue fill with white text', blueButtonsIn("className='bg-blue-600 text-white'").length === 1);
-      check('P54: … a hover-only blue fill', blueButtonsIn("className='text-white hover:bg-blue-700'").length === 1);
-      check('P54: … and a blue outline', blueButtonsIn("className='border border-blue-500 text-blue-600'").length === 1);
-      check('P54: … but not a data dot (no text) or a pale blue badge',
-        blueButtonsIn("x={'bg-blue-600'} y={'bg-blue-100 text-blue-800 border border-blue-200'}").length === 0);
+      check('P54: the scanner sees a blue fill split across a ternary branch',
+        darkBluesIn("className={`text-white ${ok ? 'bg-blue-600' : 'bg-gray-400'}`}").length === 1);
+      check('P54: … a hover-only fill and an outline', darkBluesIn("'hover:bg-blue-700' 'border border-blue-500'").length === 2);
+      check('P54: … but not a pale badge, link text or a comment',
+        darkBluesIn("'bg-blue-100 text-blue-800 border-blue-200'\n// was bg-blue-600\n").length === 0);
       const inbox = rel(INBOX);
-      const found = sources.flatMap(([name, src]) => blueButtonsIn(src).map((b) => ({ name, b })));
-      const outside = found.filter((x) => x.name !== inbox).map((x) => `${x.name}: ${x.b}`);
-      check('P54: no blue primary or blue outline button outside inbox.js (Brand Red only)',
+      const found = sources.map(([name, src]) => ({ name, hits: darkBluesIn(src) }));
+      const outside = found.filter((x) => x.name !== inbox && x.hits.length !== (DATA_BLUES[x.name] || 0))
+        .map((x) => `${x.name}: ${x.hits.join('; ') || 'none left — drop it from DATA_BLUES'}`);
+      check('P54: no dark blue button fill or outline outside inbox.js (use Brand Red #B50B1D)',
         outside.length === 0, `\n    ${outside.join('\n    ')}`);
-      check('P54: … and the scan really runs (the excluded inbox still has some)', found.some((x) => x.name === inbox));
+      check('P54: … and the scan really runs (the excluded inbox still has some)', found.some((x) => x.name === inbox && x.hits.length > 0));
     }
 
     // ANCESTOR SURFACES — pinned by source, because failingPairs provably cannot reach them:
