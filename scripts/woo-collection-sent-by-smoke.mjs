@@ -72,11 +72,11 @@ console.log('wording (Melbourne dates, Australian style)');
     { qty: 2, by: 'GS', at: '2026-11-20T03:10:00Z', status: 'sent' },
     { qty: 1, by: 'GM', at: '2026-11-22T05:00:00Z', status: 'dry_run' },
     { qty: 1, by: null, at: '2026-11-24T23:30:00Z', status: 'pending' },
-  ]) === 'Sent 2 by GS, 20 Nov · 1 by GM, 22 Nov (dry run) · 1, 25 Nov (waiting)', sentByText([
+  ], { now: new Date('2026-12-09T00:00:00Z') }) === 'Sent 2 by GS, 20 Nov · 1 by GM, 22 Nov (dry run) · 1, 25 Nov (waiting)', sentByText([
     { qty: 2, by: 'GS', at: '2026-11-20T03:10:00Z', status: 'sent' },
     { qty: 1, by: 'GM', at: '2026-11-22T05:00:00Z', status: 'dry_run' },
     { qty: 1, by: null, at: '2026-11-24T23:30:00Z', status: 'pending' },
-  ]));
+  ], { now: new Date('2026-12-09T00:00:00Z') }));
   check('Melbourne date, not UTC (23:30 UTC 24 Nov = 25 Nov in Melbourne)', /25 Nov/.test(sentByText([{ qty: 1, by: 'GS', at: '2026-11-24T23:30:00Z', status: 'sent' }])));
   check('nothing sent → empty', sentByText([]) === '' && sentByText(undefined) === '');
 }
